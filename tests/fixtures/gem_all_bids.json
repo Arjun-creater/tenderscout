@@ -1,0 +1,39 @@
+{
+  "_note": "RECONSTRUCTED fixture, not recorded from GeM. Replace with a real /all-bids-data response saved from the browser (DevTools > Network) to verify field names.",
+  "code": 200,
+  "status": 1,
+  "response": {
+    "response": {
+      "numFound": 3,
+      "start": 0,
+      "docs": [
+        {
+          "id": "7654321",
+          "b_id": [7654321],
+          "b_bid_number": ["GEM/2026/B/7654321"],
+          "b_category_name": ["Desktop Computers (Q2)"],
+          "b_total_quantity": [120],
+          "ba_official_details_minName": ["Ministry of Electronics and Information Technology"],
+          "ba_official_details_deptName": ["Department of Electronics and Information Technology"],
+          "final_start_date_sort": ["2026-12-09T10:15:00Z"],
+          "final_end_date_sort": ["2026-12-30T11:00:00Z"]
+        },
+        {
+          "id": "7654322",
+          "b_id": [7654322],
+          "b_bid_number": ["GEM/2026/B/7654322"],
+          "b_category_name": ["Manpower Outsourcing Services - Minimum Wage"],
+          "b_total_quantity": [25],
+          "ba_official_details_minName": ["Ministry of Railways"],
+          "ba_official_details_deptName": [],
+          "final_start_date_sort": ["2026-12-09T09:00:00Z"],
+          "final_end_date_sort": ["2026-12-24T15:00:00Z"]
+        },
+        {
+          "id": "broken-row",
+          "b_category_name": ["Row without bid number: must be skipped"]
+        }
+      ]
+    }
+  }
+}

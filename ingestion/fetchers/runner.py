@@ -1,0 +1,125 @@
+"""Run a fetcher: upsert listings into `tenders`, download a capped number of
+new documents to MinIO, and hand back their ids for ingestion.
+
+Documents are capped per run on purpose. A daily GeM listing has thousands of
+bids; downloading every PDF would be slow, costly to store, and impolite to the
+portal. Phase 3's matching graph decides which tenders deserve a download;
+until then only the newest few are fetched.
+"""
+
+import hashlib
+import logging
+import uuid
+from dataclasses import dataclass, field
+
+from sqlalchemy import func, literal_column, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from core.storage import ObjectStore, tender_document_key
+from db.models import Tender, TenderDocument
+from db.models.enums import TenderDocKind
+from ingestion.fetchers.base import TenderFetcher, TenderListing
+from ingestion.fetchers.http import FetchError
+
+log = logging.getLogger(__name__)
+
+PDF_MAGIC = b"%PDF-"
+
+
+@dataclass
+class FetchStats:
+    listings_seen: int = 0
+    tenders_new: int = 0
+    tenders_updated: int = 0
+    documents_new: list[uuid.UUID] = field(default_factory=list)  # to enqueue for ingestion
+    errors: list[str] = field(default_factory=list)
+
+
+async def upsert_tender(session: AsyncSession, listing: TenderListing) -> tuple[uuid.UUID, bool]:
+    """Insert or update on (source, source_ref). Returns (tender_id, was_inserted)."""
+    values = listing.model_dump(
+        include={
+            "source", "source_ref", "title", "organization", "category", "location",
+            "published_at", "bid_deadline", "value_estimate", "source_url",
+        }
+    )  # fmt: skip
+    ins = insert(Tender).values(id=uuid.uuid4(), raw_meta=listing.raw, **values)
+    updatable = {k: ins.excluded[k] for k in values if k not in ("source", "source_ref")}
+    stmt = ins.on_conflict_do_update(
+        index_elements=["source", "source_ref"],
+        set_={**updatable, "raw_meta": ins.excluded.raw_meta, "updated_at": func.now()},
+    ).returning(
+        Tender.id,
+        # Postgres trick: xmax is 0 for a freshly inserted row and non-zero for a
+        # row rewritten by ON CONFLICT DO UPDATE, so one round trip tells us which.
+        (literal_column("xmax") == 0).label("inserted"),
+    )
+    row = (await session.execute(stmt)).one()
+    return row.id, bool(row.inserted)
+
+
+async def run_fetcher(
+    fetcher: TenderFetcher,
+    sessions: async_sessionmaker[AsyncSession],
+    store: ObjectStore,
+    max_pages: int,
+    max_documents: int,
+) -> FetchStats:
+    stats = FetchStats()
+    async for listing in fetcher.list_tenders(max_pages):
+        stats.listings_seen += 1
+        async with sessions() as session, session.begin():
+            tender_id, inserted = await upsert_tender(session, listing)
+        if inserted:
+            stats.tenders_new += 1
+        else:
+            stats.tenders_updated += 1
+
+        if len(stats.documents_new) >= max_documents:
+            continue
+        for url in listing.document_urls:
+            try:
+                if doc_id := await _download(fetcher, sessions, store, tender_id, url):
+                    stats.documents_new.append(doc_id)
+            except FetchError as exc:
+                # One bad document must not abort the whole run.
+                log.warning("document download failed: %s", exc)
+                stats.errors.append(str(exc))
+    return stats
+
+
+async def _download(
+    fetcher: TenderFetcher,
+    sessions: async_sessionmaker[AsyncSession],
+    store: ObjectStore,
+    tender_id: uuid.UUID,
+    url: str,
+) -> uuid.UUID | None:
+    async with sessions() as session:
+        already = await session.scalar(
+            select(TenderDocument.id).where(TenderDocument.tender_id == tender_id).limit(1)
+        )
+    if already:
+        return None  # tender documents already fetched on an earlier run
+
+    data = (await fetcher.http.get(url)).content
+    if not data.startswith(PDF_MAGIC):
+        raise FetchError(f"{url} is not a PDF")
+    sha = hashlib.sha256(data).hexdigest()
+    doc_id = uuid.uuid4()
+    key = tender_document_key(tender_id, doc_id)
+    # Object first, row second: a worker never sees a row whose file is missing.
+    await store.put(key, data)
+    async with sessions() as session, session.begin():
+        session.add(
+            TenderDocument(
+                id=doc_id,
+                tender_id=tender_id,
+                kind=TenderDocKind.MAIN,
+                filename=url.rsplit("/", 1)[-1] + ".pdf",
+                file_key=key,
+                sha256=sha,
+            )
+        )
+    return doc_id
