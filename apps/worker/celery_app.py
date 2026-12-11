@@ -1,0 +1,40 @@
+"""Celery app: `celery -A apps.worker.celery_app worker` (and `beat` for schedules)."""
+
+from celery import Celery
+from celery.schedules import crontab
+
+from core.config import get_settings
+
+settings = get_settings()
+
+celery_app = Celery(
+    "tenderscout",
+    broker=settings.redis_url,
+    backend=settings.redis_url,
+    include=["apps.worker.tasks.ingest", "apps.worker.tasks.fetch"],
+)
+celery_app.conf.update(
+    task_serializer="json",
+    result_serializer="json",
+    accept_content=["json"],
+    timezone="Asia/Kolkata",  # tender deadlines are IST; beat schedules too
+    # acks_late + prefetch 1: a crashed worker's task gets redelivered instead of
+    # lost, and long PDF-parsing tasks don't hoard the queue.
+    task_acks_late=True,
+    worker_prefetch_multiplier=1,
+    beat_schedule={
+        # GeM publishes through the day; one early-morning pass is enough for a
+        # daily digest and keeps our load on the portal minimal.
+        "fetch-gem-daily": {
+            "task": "fetch_tenders",
+            "schedule": crontab(hour=6, minute=30),
+            "args": ["gem"],
+        },
+    },
+)
+
+
+@celery_app.task(name="ping")
+def ping() -> str:
+    """Smoke-test task: `make ping` round-trips through Redis."""
+    return "pong"

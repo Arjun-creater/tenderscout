@@ -1,0 +1,175 @@
+# Local dev stack. `make up` builds and starts everything; `make migrate` applies the schema.
+# Host ports are overridable (e.g. POSTGRES_PORT=5433) in case something local already uses them.
+
+x-app: &app
+  build:
+    context: .
+    args:
+      INSTALL_DEV: "true"  # dev stack: lets `make test-docker` run pytest in the container
+  image: tenderscout-app:dev  # built once, shared by api / worker / beat
+  env_file: .env
+  environment: &app-env
+    # Inside the compose network, services are reached by name, not localhost.
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    REDIS_URL: redis://redis:6379/0
+    S3_ENDPOINT_URL: http://minio:9000
+    EMBEDDER_URL: http://embedder:80
+  volumes:
+    - ./:/app  # hot reload in dev
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio-init:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["${REDIS_PORT:-6379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # MinIO stopped publishing official images (minio/minio, minio/mc) in late 2025.
+  # Chainguard builds MinIO from source; the image also ships `mc` and `sh`.
+  # The app only speaks generic S3 (boto3), so any S3-compatible store would work.
+  minio:
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"  # web console
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      # mc needs a writable config dir; the image runs as a non-root user.
+      test: ["CMD-SHELL", "MC_CONFIG_DIR=/tmp/mc mc alias set h http://localhost:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD >/dev/null && MC_CONFIG_DIR=/tmp/mc mc ready h"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot: create the PDF bucket so the app never has to.
+  minio-init:
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      export MC_CONFIG_DIR=/tmp/mc &&
+      mc alias set local http://minio:9000 $${S3_ACCESS_KEY} $${S3_SECRET_KEY} &&
+      mc mb --ignore-existing local/$${S3_BUCKET}
+      "
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET}
+
+  api:
+    <<: *app
+    command: uvicorn apps.api.main:app --host 0.0.0.0 --port 8000 --reload
+    ports: ["${API_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # bge-m3 served by HuggingFace text-embeddings-inference. A separate service
+  # keeps torch out of the app image and lets the model scale on its own.
+  # First start downloads the model (~2.3 GB) into the hf-cache volume.
+  embedder:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
+    # --max-batch-tokens 4096: TEI's default (16384) warm-up batch needs more RAM
+    # than a laptop Docker VM has (it was OOM-killed). Chunks are ~800 tokens,
+    # so 4096 still fits several per forward pass; --auto-truncate cuts any
+    # longer input to that limit instead of rejecting it.
+    command: >
+      --model-id ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      --max-client-batch-size 32
+      --max-batch-tokens 4096
+      --auto-truncate
+    ports: ["${EMBEDDER_PORT:-8080}:80"]
+    volumes:
+      - hf-cache:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15m  # model download on first run
+
+  worker:
+    <<: *app
+    command: celery -A apps.worker.celery_app worker --loglevel=INFO --concurrency=2
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      embedder:
+        condition: service_healthy
+
+  # MCP servers over Streamable HTTP, for the agents (Phase 4) and the Inspector.
+  # Published on 127.0.0.1 only: there is no auth yet, so they must not be
+  # reachable from the network. Claude Desktop uses stdio instead (docs/mcp.md).
+  tender-mcp:
+    <<: *app
+    command: python -m mcp_servers.tender_mcp --transport streamable-http --host 0.0.0.0 --port 8101
+    ports: ["127.0.0.1:${TENDER_MCP_PORT:-8101}:8101"]
+    environment:
+      <<: *app-env
+      # Host headers accepted (DNS-rebinding protection): host machine + compose network.
+      MCP_ALLOWED_HOSTS: "localhost:*,127.0.0.1:*,tender-mcp:*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      embedder:
+        condition: service_healthy
+
+  company-mcp:
+    <<: *app
+    command: python -m mcp_servers.company_mcp --transport streamable-http --host 0.0.0.0 --port 8102
+    ports: ["127.0.0.1:${COMPANY_MCP_PORT:-8102}:8102"]
+    environment:
+      <<: *app-env
+      MCP_ALLOWED_HOSTS: "localhost:*,127.0.0.1:*,company-mcp:*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Scheduler: enqueues the daily portal fetch. Exactly one beat must run, or
+  # every schedule would fire once per beat instance.
+  beat:
+    <<: *app
+    command: celery -A apps.worker.celery_app beat --loglevel=INFO --schedule /tmp/celerybeat-schedule
+
+volumes:
+  pgdata:
+  miniodata:
+  hf-cache:

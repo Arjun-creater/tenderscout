@@ -1,0 +1,73 @@
+[project]
+name = "tenderscout"
+version = "0.1.0"
+description = "AI bid-analysis platform for Indian MSMEs: tender discovery, eligibility checks, cited bid/no-bid recommendations."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "pgvector>=0.3.6",
+    "celery[redis]>=5.4",
+    "redis>=5.2",
+    "boto3>=1.35",
+    # <2: PyMuPDF 2.x bundles layout-analysis extras (onnxruntime, sympy, ~300 MB)
+    # that we don't use, and onnxruntime has no Intel-Mac wheel.
+    "pymupdf>=1.26,<2",
+    "pytesseract>=0.3.13",
+    "pillow>=13.0.0",
+    "httpx>=0.29.0",
+    "python-multipart>=0.0.34",
+    "mcp>=2.3,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.28",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "boto3-stubs[s3]>=1.35",
+    "celery-types>=0.22",
+]
+
+# Single package, no build step: the app runs from the repo root (and /app in Docker).
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["db/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "ASYNC", "RUF", "N"]
+ignore = ["B008"]  # FastAPI's Depends() in defaults is idiomatic
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["db/migrations/versions/"]
+
+[[tool.mypy.overrides]]
+module = ["pgvector.*", "pytesseract.*"]
+ignore_missing_imports = true
+
+# PyMuPDF ships partial annotations; keep strict mode everywhere else.
+[[tool.mypy.overrides]]
+module = ["ingestion.parsing.pdf", "tests.fixtures.make_fixtures"]
+disallow_untyped_calls = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+markers = ["db: needs a running Postgres (skipped if unreachable)"]
