@@ -11,6 +11,8 @@ class TaskQueue(Protocol):
         """Start a run (human=None) or resume a paused one with a person's input."""
         ...
 
+    def enqueue_matching(self, company_id: uuid.UUID) -> None: ...
+
 
 class CeleryTaskQueue:
     # send_task by name: the API doesn't import worker code (or Tesseract).
@@ -24,17 +26,26 @@ class CeleryTaskQueue:
 
         celery_app.send_task("advance_analysis", args=[str(analysis_id), human])
 
+    def enqueue_matching(self, company_id: uuid.UUID) -> None:
+        from apps.worker.celery_app import celery_app
+
+        celery_app.send_task("run_matching", args=[str(company_id)])
+
 
 class FakeTaskQueue:
     def __init__(self) -> None:
         self.ingested: list[uuid.UUID] = []
         self.analyses: list[tuple[uuid.UUID, dict[str, Any] | None]] = []
+        self.matching: list[uuid.UUID] = []
 
     def enqueue_ingest(self, document_id: uuid.UUID) -> None:
         self.ingested.append(document_id)
 
     def enqueue_analysis(self, analysis_id: uuid.UUID, human: dict[str, Any] | None = None) -> None:
         self.analyses.append((analysis_id, human))
+
+    def enqueue_matching(self, company_id: uuid.UUID) -> None:
+        self.matching.append(company_id)
 
 
 def get_task_queue() -> TaskQueue:

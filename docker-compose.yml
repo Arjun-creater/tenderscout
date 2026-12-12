@@ -16,6 +16,11 @@ x-app: &app
     EMBEDDER_URL: http://embedder:80
     TENDER_MCP_URL: http://tender-mcp:8101/mcp
     COMPANY_MCP_URL: http://company-mcp:8102/mcp
+    # Digest email: Mailpit in dev (catches everything, delivers nothing).
+    # Set SMTP_HOST etc. in .env to use a real mail server.
+    SMTP_HOST: ${SMTP_HOST:-mailpit}
+    SMTP_PORT: ${SMTP_PORT:-1025}
+    SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
   volumes:
     - ./:/app  # hot reload in dev
   depends_on:
@@ -165,7 +170,14 @@ services:
       postgres:
         condition: service_healthy
 
-  # Scheduler: enqueues the daily portal fetch. Exactly one beat must run, or
+  # Dev mail catcher for the digest: SMTP on 1025, web UI on http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+
+  # Scheduler: daily portal fetch, matching and digest. Exactly one beat must run, or
   # every schedule would fire once per beat instance.
   beat:
     <<: *app

@@ -93,3 +93,13 @@ class BidContext:
 def dumps_compact(data: object) -> str:
     """JSON for prompts: compact, non-ASCII kept (Hindi stays readable)."""
     return json.dumps(data, ensure_ascii=False, default=str, separators=(",", ":"))
+
+
+@dataclass(frozen=True)
+class MatchContext(BidContext):
+    """BidContext's clients plus the matching funnel's knobs (from Settings)."""
+
+    top_k: int = 20  # only this many tenders ever reach the LLM per run
+    min_similarity: float = 0.35
+    min_days_to_deadline: int = 3  # less than this is too little time to prepare a bid
+    max_value_multiple: int = 5  # tender value <= this x the company's average turnover

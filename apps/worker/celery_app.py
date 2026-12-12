@@ -11,7 +11,12 @@ celery_app = Celery(
     "tenderscout",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["apps.worker.tasks.ingest", "apps.worker.tasks.fetch", "apps.worker.tasks.analysis"],
+    include=[
+        "apps.worker.tasks.ingest",
+        "apps.worker.tasks.fetch",
+        "apps.worker.tasks.analysis",
+        "apps.worker.tasks.matching",
+    ],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -29,6 +34,17 @@ celery_app.conf.update(
             "task": "fetch_tenders",
             "schedule": crontab(hour=6, minute=30),
             "args": ["gem"],
+        },
+        # After the fetch, so the day's new tenders are matched the same morning.
+        "match-all-daily": {
+            "task": "match_all_companies",
+            "schedule": crontab(hour=7, minute=30),
+        },
+        # Separate from matching: a failed send is retried without re-running
+        # paid LLM calls (notifications/digest.py).
+        "send-digests-daily": {
+            "task": "send_digests",
+            "schedule": crontab(hour=8, minute=0),
         },
     },
 )

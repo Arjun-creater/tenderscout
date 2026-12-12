@@ -87,3 +87,10 @@ class FlagResult(BaseModel):
     company_id: uuid.UUID
     tender_id: uuid.UUID | None
     doc_type: CompanyDocType
+
+
+class MatchHistory(BaseModel):
+    company_id: uuid.UUID
+    scored_tender_ids: list[uuid.UUID] = Field(
+        description="Tenders already scored by the LLM for this company: don't pay twice."
+    )

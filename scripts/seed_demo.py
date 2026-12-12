@@ -47,6 +47,8 @@ def build_demo_company(today: date) -> Company:
         sectors=["IT hardware", "electrical installation"],
         operating_states=["Delhi", "Haryana", "Uttar Pradesh"],
         keywords=["desktop", "laptop", "UPS", "networking", "installation"],
+        # Digest goes here; in dev, Mailpit catches it (http://localhost:8025).
+        notify_email="owner@sharma-electricals.example",
     )
     company.documents = [
         CompanyDocument(
@@ -224,6 +226,11 @@ async def _main() -> None:
         ocr = None
     deps = default_deps()
     ids = await seed(deps.sessions, get_object_store(), get_embedder(), ocr)
+    # The matching demo: 31 labelled listings (scripts/demo_listings.py).
+    from scripts.demo_listings import seed_listings
+
+    listings = await seed_listings(deps.sessions)
+    print(f"Matching demo: {len(listings)} listings (make match to run matching).")
     print("\nDemo data ready. Use these ids in the MCP Inspector / Claude Desktop:")
     for name, value in ids.items():
         print(f"  {name:<22} {value}")

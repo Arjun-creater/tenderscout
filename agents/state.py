@@ -15,6 +15,7 @@ passed separately as runtime context (see agents/context.py).
 
 import operator
 import uuid
+from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal, Required, TypedDict
 
@@ -22,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from core.llm import Usage
 from db.models.enums import CompanyDocType, HumanDecision, Recommendation
-from mcp_servers.tender_mcp.schemas import TenderDetail
+from mcp_servers.tender_mcp.schemas import ScreenResult, TenderDetail
 
 
 class RequirementCategory(StrEnum):
@@ -246,3 +247,36 @@ class BidState(TypedDict, total=False):
     decision: Decision
     checklist: list[ChecklistItem]
     drafts: list[DraftDocument]
+
+
+# --- The matching graph (agents/matching_graph.py) ------------------------------------
+
+
+class ScoredMatch(BaseModel):
+    """A tender that reached the reranker, with both funnel scores."""
+
+    tender_id: uuid.UUID
+    source_ref: str
+    title: str
+    embedding_score: float
+    llm_score: int | None = Field(description="None if the rerank call failed or skipped it.")
+    reason: str | None = None
+    concerns: list[str] = Field(default_factory=list)
+
+
+class MatchState(TypedDict, total=False):
+    run_id: Required[str]
+    company_id: Required[uuid.UUID]
+    # load_company
+    profile_text: str
+    company_card: str  # what the reranker sees about the company
+    states: list[str]
+    max_value: Decimal | None
+    exclude_tender_ids: list[uuid.UUID]
+    # screen (the cheap stages, via tender-mcp)
+    screen: ScreenResult
+    # rerank
+    scored: list[ScoredMatch]
+    prompt_chars: dict[str, int]  # {"fixed": n, "cards": n}: for the baseline estimate
+    llm_usage: Annotated[list[Usage], operator.add]
+    errors: Annotated[list[str], operator.add]

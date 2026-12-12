@@ -5,12 +5,14 @@ portals, or manual PDF upload), check a company's eligibility against every
 rule in the tender, flag risky clauses, and recommend bid / no-bid with every
 claim citing the tender page it came from. A human always makes the final call.
 
-> Status: **Phase 5**: the full bid-analysis flow over a REST + SSE API.
-> The graph checks eligibility in parallel, recommends, then **pauses for a
-> person** (Postgres-checkpointed, so it can wait for days). While deciding,
-> the person can ask questions answered only from cited tender pages; on
-> "bid" it drafts the documents and a compliance checklist.
-> Next: the web frontend.
+> Status: **Phase 6**: daily matching and digest. Every morning each company
+> gets its best new tenders by Telegram and email. They are found by SQL filters,
+> then embedding similarity, then one LLM rerank of the top 20 only. Each run
+> records its LLM cost next to what it would have cost without the filters
+> (demo: 41% saved on day one, 82% on day two).
+> Phase 5 built the bid-analysis flow: parallel eligibility checks, a
+> recommendation, then a **pause for a person**, who can ask cited questions
+> before deciding. Next: the web frontend.
 
 ## Quick start
 
@@ -45,6 +47,11 @@ curl -X POST localhost:8000/analyses/<analysis_id>/questions \
 curl -X POST localhost:8000/analyses/<analysis_id>/decision \
      -H 'content-type: application/json' -d '{"decision": "bid", "decided_by": "Asha"}'
 curl localhost:8000/analyses/<analysis_id>   # results, Q&A, checklist, drafts
+
+# Daily matching + digest (see docs/matching.md). Beat runs these at 07:30 / 08:00 IST.
+make match           # SQL filters -> embeddings -> LLM rerank of the top 20
+make match-report    # funnel, tokens and cost saved per run
+make digest          # send new matches; dev email lands in Mailpit (localhost:8025)
 ```
 
 The first `make up` downloads the bge-m3 model (~2.3 GB) into a volume; the
@@ -60,6 +67,7 @@ was OOM-killed on an 8 GB VM.
 | Embedder | http://localhost:8080 (TEI) |
 | tender-mcp | http://localhost:8101/mcp (Streamable HTTP) |
 | company-mcp | http://localhost:8102/mcp (Streamable HTTP) |
+| Mailpit  | http://localhost:8025 (dev inbox for digest email) |
 | Postgres | localhost:5432              |
 
 Port taken? Set `POSTGRES_PORT=5433` (etc.) in `.env` and update `DATABASE_URL`.
@@ -68,17 +76,18 @@ Port taken? Set `POSTGRES_PORT=5433` (etc.) in `.env` and update `DATABASE_URL`.
 
 ```
 apps/api/        FastAPI app (main.py, routes/: tenders, analyses + SSE, health checks)
-apps/worker/     Celery app, tasks (ingest_document, fetch_tenders, advance_analysis), beat schedule
+apps/worker/     Celery app, tasks (ingest, fetch, advance_analysis, matching, digests), beat schedule
 core/            settings, object storage, embeddings, task queue, event bus (each behind an interface)
 db/              SQLAlchemy models, async session, Alembic migrations
 ingestion/
   parsing/       PyMuPDF parsing, OCR, header/footer cleanup, page-aware chunker
   fetchers/      fetcher interface + registry, polite HTTP client, GeM, runner
   pipeline.py    parse → chunk → embed → tender_chunks for one document
+  listing.py     one-line listing embeddings (tenders with no PDF yet)
 mcp_servers/
   common/        injected deps, audit decorator, stdio/HTTP CLI
-  tender_mcp/    search_tenders, get_tender, get_tender_chunks, get_corrigenda
-  company_mcp/   get_profile, list_documents, get_past_projects, flag_missing_document
+  tender_mcp/    search_tenders, get_tender, get_tender_chunks, get_corrigenda, screen_tenders
+  company_mcp/   get_profile, list_documents, get_past_projects, flag_missing_document, get_match_history
 core/llm/        LLMClient interface, AnthropicLLM, GeminiLLM, FakeLLM, price table
 agents/
   bid_graph.py   the LangGraph graph; state.py (BidState, Requirement, CheckResult, Risk)
@@ -88,8 +97,11 @@ agents/
   scoring.py     deterministic score + bid / no_bid / needs_review
   checkpoint.py  Postgres checkpointer + strict serializer allowlist
   runner.py      advance(): start / resume / recover a run, save it, publish events; run_bid.py is the CLI
-scripts/         seed_demo.py (also used by the MCP and agent tests)
-docs/            mcp.md (transports, Claude Desktop), agents.md (the graph, design notes)
+  matching_graph.py  load_company → screen → rerank; nodes/matching.py
+  match_runner.py    one run: match_runs row, upsert matches; match_cost.py: baseline + savings; run_match.py is the CLI
+notifications/   Telegram + email channels, digest formatting, send_digests
+scripts/         seed_demo.py (also used by the MCP and agent tests), demo_listings.py (31 labelled listings)
+docs/            mcp.md (transports, Claude Desktop), agents.md (bid graph), matching.md (matching + digest)
 evals/           (later phase)
 tests/           fixtures/ holds the PDFs + the script that generates them
 ```
@@ -133,6 +145,25 @@ Network → `all-bids-data` → Save response) over that file and run
 `make test`.
 
 ## Design decisions
+
+### Matching and digest (Phase 6)
+
+Full notes, with measured numbers, are in [docs/matching.md](docs/matching.md). In short:
+- **Cheapest filter first.** SQL removes what is closed, out of state, too big
+  or already scored. Embeddings rank what is left. Only the top 20 reach the
+  LLM, in **one batched call**.
+- **Savings are measured, not claimed.** Each `match_runs` row stores the
+  real tokens and cost, plus a baseline estimated from the same run's
+  per-tender token cost scaled to every open tender. Both are priced at
+  Claude Opus 5.5 list price, so free-tier runs still show the difference.
+- **Incremental.** Tenders the LLM already scored for a company are skipped
+  the next day, so day two costs only the new listings.
+- **The similarity floor is only a junk filter.** bge-m3 gave unrelated
+  tenders 0.45–0.50 and relevant ones 0.48–0.61. The ranges overlap, so the
+  LLM, not a threshold, decides relevance.
+- **The digest is a separate task.** Matching runs at 07:30 and sending at
+  08:00. A failed send is retried without paying for the LLM again, and
+  `notified_at` is set only after a channel delivers.
 
 ### Human decision, Q&A and the API (Phase 5)
 
@@ -240,8 +271,9 @@ Full notes are in [docs/mcp.md](docs/mcp.md). In short:
   401/403 or a CAPTCHA page and never works around access controls.
 - **Document downloads are capped per run (20).** A daily GeM listing has
   thousands of bids, and downloading every PDF would be wasteful and
-  impolite. The Phase 3 matching graph will decide which tenders deserve a
-  download.
+  impolite. Matching (Phase 6) works on the listing text alone, so a tender
+  needs no PDF to be matched. Fetching PDFs only for matched tenders is a
+  possible next step.
 - **PyMuPDF is pinned to `<2`.** 2.x bundles layout-analysis extras
   (onnxruntime, ~300 MB) that we don't use, and they have no Intel-Mac wheel.
 

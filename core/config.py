@@ -85,6 +85,29 @@ class Settings(BaseSettings):
     # SSE progress events per analysis (a capped Redis Stream) expire after this.
     events_ttl_s: int = 24 * 3600
 
+    # Matching funnel (agents/matching_graph.py)
+    match_top_k: int = 20  # the most tenders the LLM sees per company per run
+    # bge-m3 cosine. A junk floor, not a relevance test: on the demo data,
+    # unrelated listings scored 0.45-0.50 and relevant ones 0.48-0.61, so the
+    # ranges overlap and the LLM rerank does the real separation.
+    match_min_similarity: float = 0.35
+    match_min_days_to_deadline: int = 3
+    match_max_value_multiple: int = 5  # x the company's average annual turnover
+    # Savings are priced at this model's list price, whatever model ran.
+    match_reference_model: str = "claude-opus-5-5"
+
+    # Daily digest (notifications/)
+    digest_min_score: int = 60  # LLM rerank score needed to be notified
+    digest_max_items: int = 10
+    app_base_url: str = "http://localhost:3000"  # links in the digest (the web app)
+    telegram_bot_token: SecretStr | None = None
+    smtp_host: str | None = None  # unset: email digests are skipped
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_starttls: bool = True
+    smtp_from: str = "TenderScout <digest@tenderscout.local>"
+
 
 DEFAULT_MODELS = {
     "anthropic": "claude-opus-5-5",

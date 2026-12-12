@@ -7,7 +7,7 @@ get_tender_chunks returns at most 20 chunks and requires a query or pages.
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -15,7 +15,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
-from sqlalchemy import Float, Select, func, null, or_, select
+from sqlalchemy import ColumnElement, Float, Select, func, null, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import Tender, TenderChunk, TenderDocument
@@ -27,6 +27,8 @@ from mcp_servers.tender_mcp.schemas import (
     ChunkHit,
     CorrigendaResult,
     Corrigendum,
+    ScreenedTender,
+    ScreenResult,
     SearchTendersResult,
     TenderChunksResult,
     TenderDetail,
@@ -261,6 +263,70 @@ def create_server(deps: ServerDeps) -> MCPServer:
             )
         return CorrigendaResult(tender_id=tender_id, corrigenda=corrigenda)
 
+    @mcp.tool(annotations=READ_ONLY)
+    @audited
+    async def screen_tenders(
+        ctx: Context,
+        profile_text: Annotated[
+            str,
+            Field(
+                min_length=3,
+                max_length=4000,
+                description="What the company does: sectors, products, past work.",
+            ),
+        ],
+        states: Annotated[
+            list[str],
+            Field(description="Operating states; tenders elsewhere are dropped. Empty: any."),
+        ] = [],  # noqa: B006  (pydantic copies defaults; this is the tool's JSON schema default)
+        max_value: Annotated[Decimal | None, Field(ge=0, description="INR")] = None,
+        min_days_to_deadline: Annotated[int, Field(ge=0, le=60)] = 3,
+        exclude_tender_ids: Annotated[
+            list[uuid.UUID], Field(max_length=5000, description="Already scored: skip.")
+        ] = [],  # noqa: B006
+        min_similarity: Annotated[float, Field(ge=0, le=1)] = 0.0,
+        top_k: Annotated[int, Field(ge=1, le=50)] = 20,
+    ) -> ScreenResult:
+        """The cheap stages of tender matching, before any LLM sees a tender.
+
+        1. SQL filters (free): open, enough days to prepare a bid, in one of the
+           company's states (or national / unspecified), value within reach,
+           and not already scored for this company.
+        2. Embedding similarity (cheap): the profile text against each
+           tender's listing vector and its best PDF chunk.
+
+        Returns the count after each stage, so the funnel is measured.
+        """
+        now = datetime.now(UTC)
+        async with deps.sessions() as session:
+            open_q = _tender_filters(TenderStatus.OPEN, None, now, None, None, None)
+            open_count = await _count(session, open_q)
+
+            filtered = _tender_filters(
+                TenderStatus.OPEN,
+                None,
+                now + timedelta(days=min_days_to_deadline),
+                None,
+                None,
+                max_value,
+                keep_unpriced=True,
+            )
+            if states:
+                filtered = filtered.where(_in_states(states))
+            if exclude_tender_ids:
+                filtered = filtered.where(Tender.id.not_in(exclude_tender_ids))
+            filtered_count = await _count(session, filtered)
+
+            [vec] = await deps.embedder.embed([profile_text])
+            ranked = await _screen_by_similarity(session, filtered, vec)
+            above = [r for r in ranked if r.similarity >= min_similarity]
+        return ScreenResult(
+            open_tenders=open_count,
+            after_filters=filtered_count,
+            after_embedding=len(above),
+            candidates=above[:top_k],
+        )
+
     return mcp
 
 
@@ -274,6 +340,8 @@ def _tender_filters(
     deadline_before: datetime | None,
     min_value: Decimal | None,
     max_value: Decimal | None,
+    *,
+    keep_unpriced: bool = False,
 ) -> Select[Tender]:
     stmt = select(Tender).where(
         Tender.status == status,
@@ -287,8 +355,91 @@ def _tender_filters(
     if min_value is not None:
         stmt = stmt.where(Tender.value_estimate >= min_value)
     if max_value is not None:
-        stmt = stmt.where(Tender.value_estimate <= max_value)
+        within = Tender.value_estimate <= max_value
+        # Many listings publish no value: unknown is not "too big".
+        stmt = stmt.where(or_(Tender.value_estimate.is_(None), within) if keep_unpriced else within)
     return stmt
+
+
+# Locations that mean "anywhere": these tenders pass any state filter.
+NATIONAL = ("all india", "pan india", "pan-india", "anywhere in india")
+SCREEN_PASSAGE_CHARS = 600
+
+
+async def _count(session: AsyncSession, stmt: Select[Tender]) -> int:
+    sub = stmt.with_only_columns(Tender.id).subquery()
+    return int(await session.scalar(select(func.count()).select_from(sub)) or 0)
+
+
+def _in_states(states: list[str]) -> ColumnElement[bool]:
+    # Substring match on the free-text location ("Gurugram, Haryana"). A
+    # tender with no location is kept: dropping it would hide real matches.
+    terms = [Tender.location.ilike(f"%{s.strip()}%") for s in states if s.strip()]
+    terms += [Tender.location.ilike(f"%{n}%") for n in NATIONAL]
+    return or_(Tender.location.is_(None), *terms)
+
+
+async def _screen_by_similarity(
+    session: AsyncSession, filtered: Select[Tender], vec: list[float]
+) -> list[ScreenedTender]:
+    """Every filtered tender's similarity to the profile, best first.
+
+    Similarity is the better of two signals: the listing vector (always
+    there, short) and the best PDF chunk (richer, only once parsed). Taking
+    the max lets a parsed tender win on detail without penalising listings
+    that have no PDF yet. Tenders with neither vector are dropped here.
+    """
+    allowed = filtered.with_only_columns(Tender.id).subquery()
+    listing_dist = Tender.listing_embedding.cosine_distance(vec)
+    rows = (
+        await session.execute(select(Tender, listing_dist).join(allowed, allowed.c.id == Tender.id))
+    ).all()
+    tenders = {t.id: t for t, _ in rows}
+    listing = {t.id: _similarity(d) for t, d in rows}
+
+    chunk_dist = TenderChunk.embedding.cosine_distance(vec)
+    best: dict[uuid.UUID, tuple[float, str, int]] = {}
+    nearest = await session.execute(
+        select(TenderChunk.tender_id, chunk_dist, TenderChunk.text, TenderChunk.page_start)
+        .join(allowed, allowed.c.id == TenderChunk.tender_id)
+        .where(TenderChunk.embedding.is_not(None))
+        .order_by(chunk_dist)
+        .limit(SEMANTIC_CANDIDATES * 5)
+    )
+    for tid, dist, text, page in nearest.all():
+        if tid not in best:  # rows arrive nearest-first
+            best[tid] = (1.0 - float(dist), text, page)
+
+    now = datetime.now(UTC)
+    out = []
+    for tid, t in tenders.items():
+        passage = best.get(tid)
+        scores = [x for x in (listing[tid], passage[0] if passage else None) if x is not None]
+        if not scores:
+            continue
+        out.append(
+            ScreenedTender(
+                tender_id=t.id,
+                source=t.source,
+                source_ref=t.source_ref,
+                title=t.title,
+                organization=t.organization,
+                category=t.category,
+                location=t.location,
+                value_estimate=t.value_estimate,
+                bid_deadline=t.bid_deadline,
+                days_to_deadline=(t.bid_deadline - now).days if t.bid_deadline else None,
+                similarity=round(max(scores), 4),
+                listing_similarity=listing[tid],
+                passage_similarity=round(passage[0], 4) if passage else None,
+                best_passage=passage[1][:SCREEN_PASSAGE_CHARS] if passage else None,
+                best_passage_page=passage[2] if passage else None,
+            )
+        )
+    # Ties broken by deadline (sooner first), then id, so runs are reproducible.
+    far = datetime.max.replace(tzinfo=UTC)
+    out.sort(key=lambda r: (-r.similarity, r.bid_deadline or far, str(r.tender_id)))
+    return out
 
 
 async def _hybrid_search(

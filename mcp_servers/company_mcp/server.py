@@ -18,7 +18,15 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.models import Analysis, Company, CompanyDocument, DocumentFlag, PastProject, Tender
+from db.models import (
+    Analysis,
+    Company,
+    CompanyDocument,
+    DocumentFlag,
+    Match,
+    PastProject,
+    Tender,
+)
 from db.models.enums import ClientType, CompanyDocType, FlagStatus
 from mcp_servers.common.audit import Auditor
 from mcp_servers.common.deps import ServerDeps
@@ -29,6 +37,7 @@ from mcp_servers.company_mcp.schemas import (
     DocumentStatus,
     FinancialYearTurnover,
     FlagResult,
+    MatchHistory,
     PastProjectInfo,
     PastProjectsResult,
 )
@@ -246,6 +255,24 @@ def create_server(deps: ServerDeps) -> MCPServer:
             )
         assert existing is not None  # the conflict proves an open flag exists
         return _flag(existing, "already_open", company_id, tender_id, doc_type)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @audited
+    async def get_match_history(ctx: Context, company_id: uuid.UUID) -> MatchHistory:
+        """Tenders the matching agent has already scored for this company.
+
+        Matching skips these, so each daily run only pays the LLM for new
+        tenders. A tender whose rerank failed (no LLM score) is not listed,
+        so it is retried next run.
+        """
+        async with deps.sessions() as session:
+            await _get_company_or_error(session, company_id)
+            ids = await session.scalars(
+                select(Match.tender_id)
+                .where(Match.company_id == company_id, Match.llm_score.is_not(None))
+                .order_by(Match.created_at)
+            )
+            return MatchHistory(company_id=company_id, scored_tender_ids=list(ids))
 
     return mcp
 

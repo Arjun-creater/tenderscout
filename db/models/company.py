@@ -45,6 +45,9 @@ class Company(IdMixin, TimestampMixin, Base):
     )
     # Embedding of a text summary of the profile; used by the matching graph.
     profile_embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    # Where the daily digest of new matches goes (either may be empty).
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64))
+    notify_email: Mapped[str | None] = mapped_column(String(320))
 
     documents: Mapped[list["CompanyDocument"]] = relationship(
         back_populates="company", cascade="all, delete-orphan"

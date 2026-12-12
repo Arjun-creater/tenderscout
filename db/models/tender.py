@@ -22,7 +22,15 @@ class Tender(IdMixin, TimestampMixin, Base):
     __tablename__ = "tenders"
     # Idempotent ingestion: fetchers upsert on (source, source_ref), so re-running
     # a daily fetch never creates duplicates.
-    __table_args__ = (UniqueConstraint("source", "source_ref"),)
+    __table_args__ = (
+        UniqueConstraint("source", "source_ref"),
+        Index(
+            "ix_tenders_listing_embedding_hnsw",
+            "listing_embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"listing_embedding": "vector_cosine_ops"},
+        ),
+    )
 
     source: Mapped[TenderSource] = mapped_column(str_enum(TenderSource, "tender_source"))
     source_ref: Mapped[str] = mapped_column(String(128))  # portal's bid/tender id
@@ -42,6 +50,10 @@ class Tender(IdMixin, TimestampMixin, Base):
     )
     # Portal-specific fields we don't model yet; keeps fetchers lossless.
     raw_meta: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default="{}")
+    # Embedding of the listing itself (title, buyer, category, location).
+    # Most fetched tenders have no parsed PDF yet, so matching can't rely on
+    # chunk embeddings alone. Filled by ingestion/listing.py.
+    listing_embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
 
     documents: Mapped[list["TenderDocument"]] = relationship(
         back_populates="tender", cascade="all, delete-orphan"

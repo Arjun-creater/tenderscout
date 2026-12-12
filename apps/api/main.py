@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from apps.api.routes import analyses, health, tenders
+from apps.api.routes import analyses, health, matching, tenders
 from core.config import get_settings
 from core.events import get_event_bus
 from db.session import get_engine
@@ -28,6 +28,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(tenders.router)
     app.include_router(analyses.router)
+    app.include_router(matching.router)
     return app
 
 

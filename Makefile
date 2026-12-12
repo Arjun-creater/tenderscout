@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze mcp-tender mcp-company
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest mcp-tender mcp-company
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -61,6 +61,15 @@ seed: docker-check  ## Demo company + 3 tenders, ingested with real OCR + embedd
 
 analyze:  ## Real bid analysis (calls the LLM, costs money): make analyze tender=DEMO-DESKTOPS-2026
 	uv run python -m agents.run_bid --tender $(tender)
+
+match:  ## Matching for the demo company now (real LLM; free on Gemini): make match [company=<uuid>]
+	uv run python -m agents.run_match run $(if $(company),--company $(company),)
+
+match-report:  ## Matching runs: funnel, tokens, cost vs the no-filter baseline
+	uv run python -m agents.run_match report
+
+digest: docker-check  ## Send pending digests now (dev: caught by Mailpit, http://localhost:8025)
+	docker compose exec worker python -m agents.run_match digest
 
 mcp-tender:  ## Run tender-mcp over stdio on the host (what Claude Desktop does)
 	uv run python -m mcp_servers.tender_mcp

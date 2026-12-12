@@ -2,9 +2,10 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.base import Base, IdMixin, TimestampMixin, str_enum
@@ -37,9 +38,57 @@ class Match(IdMixin, TimestampMixin, Base):
     model_name: Mapped[str | None] = mapped_column(String(128))
     prompt_version: Mapped[str | None] = mapped_column(String(64))
     notified_at: Mapped[datetime | None]
+    # Things the reranker thinks could block eligibility ("needs ISO 27001").
+    concerns: Mapped[list[str]] = mapped_column(default=list, server_default="[]")
+    # The run that last scored this pair (SET NULL: runs can be pruned).
+    match_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("match_runs.id", ondelete="SET NULL"), index=True
+    )
 
     company: Mapped["Company"] = relationship(back_populates="matches")
     tender: Mapped["Tender"] = relationship(back_populates="matches")
+
+
+class MatchRun(IdMixin, TimestampMixin, Base):
+    """One matching run for one company: the funnel counts and what it cost.
+
+    The point of this table is the cheap-filters-first argument, measured:
+    how many tenders each stage removed before any LLM token was spent, the
+    tokens and cost actually spent, and an estimate of what sending every
+    open tender to the LLM would have cost (agents/match_cost.py).
+    """
+
+    __tablename__ = "match_runs"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[str] = mapped_column(String(32))  # running | completed | partial | failed
+    finished_at: Mapped[datetime | None]
+    duration_ms: Mapped[int | None]
+
+    # The funnel: each stage's count is <= the previous one.
+    open_tenders: Mapped[int] = mapped_column(default=0, server_default="0")
+    after_filters: Mapped[int] = mapped_column(default=0, server_default="0")
+    after_embedding: Mapped[int] = mapped_column(default=0, server_default="0")
+    reranked: Mapped[int] = mapped_column(default=0, server_default="0")
+    matched: Mapped[int] = mapped_column(default=0, server_default="0")  # llm_score >= threshold
+
+    model_name: Mapped[str | None] = mapped_column(String(128))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
+    llm_calls: Mapped[int] = mapped_column(default=0, server_default="0")
+    tokens_in: Mapped[int] = mapped_column(default=0, server_default="0")
+    tokens_out: Mapped[int] = mapped_column(default=0, server_default="0")
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))  # as billed; 0 on free tiers
+    # "No filters" baseline: every open tender sent to the same rerank prompt.
+    baseline_tokens_in: Mapped[int] = mapped_column(default=0, server_default="0")
+    baseline_tokens_out: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Both priced at one reference model's list price, so savings are shown
+    # in dollars even when the run itself used a free tier.
+    reference_model: Mapped[str | None] = mapped_column(String(128))
+    reference_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    baseline_reference_cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class Analysis(IdMixin, TimestampMixin, Base):

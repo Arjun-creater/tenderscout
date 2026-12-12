@@ -29,9 +29,10 @@ from mcp_servers.company_mcp.schemas import (
     CompanyDocumentsResult,
     CompanyProfile,
     FlagResult,
+    MatchHistory,
     PastProjectsResult,
 )
-from mcp_servers.tender_mcp.schemas import TenderChunksResult, TenderDetail
+from mcp_servers.tender_mcp.schemas import ScreenResult, TenderChunksResult, TenderDetail
 
 McpTarget = MCPServer | str  # an in-process server (tests) or a Streamable HTTP URL
 
@@ -52,7 +53,7 @@ def _jsonable(args: dict[str, Any]) -> dict[str, Any]:
 
 
 class McpTools:
-    """Typed wrappers over the 8 MCP tools, bound to one analysis run.
+    """Typed wrappers over the MCP tools, bound to one analysis run.
 
     A new MCP session is opened per call. Locally that costs a few ms (HTTP
     keep-alive, tiny initialize handshake) against tool calls of 10-100 ms,
@@ -115,6 +116,29 @@ class McpTools:
         }
         return await self._call("tender", "get_tender_chunks", args, node, TenderChunksResult)
 
+    async def screen_tenders(
+        self,
+        profile_text: str,
+        *,
+        node: str,
+        states: list[str] | None = None,
+        max_value: Decimal | int | None = None,
+        min_days_to_deadline: int = 3,
+        exclude_tender_ids: list[uuid.UUID] | None = None,
+        min_similarity: float = 0.0,
+        top_k: int = 20,
+    ) -> ScreenResult:
+        args = {
+            "profile_text": profile_text,
+            "states": states or [],
+            "max_value": max_value,
+            "min_days_to_deadline": min_days_to_deadline,
+            "exclude_tender_ids": exclude_tender_ids or [],
+            "min_similarity": min_similarity,
+            "top_k": top_k,
+        }
+        return await self._call("tender", "screen_tenders", args, node, ScreenResult)
+
     # --- company-mcp ----------------------------------------------------------
 
     async def get_profile(self, company_id: uuid.UUID, *, node: str) -> CompanyProfile:
@@ -146,6 +170,11 @@ class McpTools:
             "limit": limit,
         }
         return await self._call("company", "get_past_projects", args, node, PastProjectsResult)
+
+    async def get_match_history(self, company_id: uuid.UUID, *, node: str) -> MatchHistory:
+        return await self._call(
+            "company", "get_match_history", {"company_id": company_id}, node, MatchHistory
+        )
 
     async def flag_missing_document(
         self,

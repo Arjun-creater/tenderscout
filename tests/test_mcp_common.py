@@ -12,8 +12,20 @@ from tests.conftest import McpTestClient, call_error, call_ok
 
 pytestmark = pytest.mark.db
 
-TENDER_TOOLS = {"search_tenders", "get_tender", "get_tender_chunks", "get_corrigenda"}
-COMPANY_TOOLS = {"get_profile", "list_documents", "get_past_projects", "flag_missing_document"}
+TENDER_TOOLS = {
+    "search_tenders",
+    "get_tender",
+    "get_tender_chunks",
+    "get_corrigenda",
+    "screen_tenders",
+}
+COMPANY_TOOLS = {
+    "get_profile",
+    "list_documents",
+    "get_past_projects",
+    "flag_missing_document",
+    "get_match_history",
+}
 
 
 async def test_tender_tools_are_typed_documented_and_read_only(

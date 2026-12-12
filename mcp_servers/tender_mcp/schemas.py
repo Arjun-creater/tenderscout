@@ -95,3 +95,30 @@ class Corrigendum(BaseModel):
 class CorrigendaResult(BaseModel):
     tender_id: uuid.UUID
     corrigenda: list[Corrigendum] = Field(description="Newest first: later ones take precedence.")
+
+
+class ScreenedTender(BaseModel):
+    tender_id: uuid.UUID
+    source: TenderSource
+    source_ref: str
+    title: str
+    organization: str | None
+    category: str | None
+    location: str | None
+    value_estimate: Decimal | None
+    bid_deadline: datetime | None
+    days_to_deadline: int | None
+    similarity: float = Field(description="max(listing_similarity, passage_similarity), 0-1.")
+    listing_similarity: float | None = Field(description="Profile vs title/buyer/category.")
+    passage_similarity: float | None = Field(description="Profile vs best PDF chunk, if parsed.")
+    best_passage: str | None = Field(description="Start of the best-matching chunk (<=600 chars).")
+    best_passage_page: int | None
+
+
+class ScreenResult(BaseModel):
+    """The cheap stages of the matching funnel, with the count after each."""
+
+    open_tenders: int = Field(description="Open, deadline not passed: the no-filter baseline.")
+    after_filters: int = Field(description="After deadline / state / value / already-seen filters.")
+    after_embedding: int = Field(description="Of those, similarity >= min_similarity.")
+    candidates: list[ScreenedTender] = Field(description="The top_k most similar, best first.")
