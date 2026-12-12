@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest mcp-tender mcp-company web-install web web-docker web-test web-types web-check
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset mcp-tender mcp-company web-install web web-docker web-test web-types web-check
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -79,6 +79,9 @@ mcp-company:  ## Run company-mcp over stdio on the host
 
 # --- Web app (apps/web, Next.js). Node from ~/.local/node if it isn't on PATH yet.
 WEB_PATH := PATH="$(HOME)/.local/node/bin:$$PATH" NEXT_TELEMETRY_DISABLED=1
+
+eval-dataset:  ## Regenerate the eval tenders (YAML labels + PDFs) from evals/dataset/author.py
+	uv run python -m evals.dataset.author
 
 web-install:  ## Install the web app's packages
 	cd apps/web && $(WEB_PATH) npm ci

@@ -1,0 +1,82 @@
+# The three eval companies. All names and numbers are made up.
+#
+# They are built to land on different sides of typical thresholds:
+#   strong  ~₹5.4 Cr average turnover, every common certificate, eight
+#           certified government projects across IT hardware, CCTV,
+#           networking and electrical work.
+#   medium  ~₹84 L turnover, an EXPIRED ISO certificate, no OEM authorisation,
+#           a few ₹15-35 L projects, one without a completion certificate,
+#           one older than three years.
+#   weak    ~₹20 L turnover, only GST/PAN/Udyam, small mostly private jobs.
+#
+# Dates are relative to the day the eval runs, so "expired" and "within the
+# last three years" stay true whenever it runs. `kinds` say what each project
+# was; an experience requirement lists the kinds it accepts as similar work.
+
+companies:
+  - key: strong
+    name: "Eval Strong: Apex Integrated Systems Pvt Ltd"
+    gstin: "27AAECA1001A1Z1"
+    state: Maharashtra
+    msme_category: medium
+    turnover: {"2022-23": 46000000, "2023-24": 54000000, "2024-25": 62000000}
+    net_worth_inr: 16000000
+    sectors: [IT hardware, CCTV and surveillance, networking, electrical installation]
+    documents:
+      - {doc_type: gst, title: GST registration}
+      - {doc_type: pan, title: PAN card}
+      - {doc_type: udyam, title: Udyam certificate}
+      - {doc_type: incorporation, title: Certificate of incorporation}
+      - {doc_type: itr, title: "ITRs AY 2023-24 to 2025-26"}
+      - {doc_type: iso, title: "ISO 9001:2015 certificate", valid_days: 400}
+      - {doc_type: audited_financials, title: "Audited balance sheets FY23-FY25", valid_days: 300}
+      - {doc_type: oem_authorization, title: "OEM authorisation (Dell, Hikvision, Cisco)", valid_days: 200}
+    projects:
+      - {title: "Supply and installation of 300 desktop computers", client_name: "Directorate of Education, Maharashtra", client_type: state_govt, value_inr: 12000000, ended_days_ago: 200, kinds: [it_hardware], certificate: true}
+      - {title: "Supply of 500 laptops and 60 laser printers", client_name: "Central Railway", client_type: central_govt, value_inr: 21000000, ended_days_ago: 500, kinds: [it_hardware], certificate: true}
+      - {title: "CCTV surveillance at 25 substations", client_name: "MSETCL", client_type: psu, value_inr: 8500000, ended_days_ago: 300, kinds: [cctv], certificate: true}
+      - {title: "City CCTV network, 180 cameras with command centre", client_name: "Nashik Municipal Corporation", client_type: state_govt, value_inr: 14000000, ended_days_ago: 700, kinds: [cctv, networking], certificate: true}
+      - {title: "Campus LAN and structured cabling, 1200 nodes", client_name: "Savitribai Phule Pune University", client_type: state_govt, value_inr: 6000000, ended_days_ago: 400, kinds: [networking], certificate: true}
+      - {title: "UPS supply and electrical installation at 40 offices", client_name: "Income Tax Department", client_type: central_govt, value_inr: 4500000, ended_days_ago: 250, kinds: [ups, electrical], certificate: true}
+      - {title: "Internal electrification of a new office building", client_name: "Zilla Parishad Pune", client_type: state_govt, value_inr: 7000000, ended_days_ago: 900, kinds: [electrical], certificate: true}
+      - {title: "Comprehensive AMC of 800 computers and peripherals", client_name: "Bank of Maharashtra", client_type: psu, value_inr: 3500000, ended_days_ago: 150, kinds: [it_amc], certificate: true}
+
+  - key: medium
+    name: "Eval Medium: Kaveri Tech Solutions"
+    gstin: "27AAFCK2002B1Z2"
+    state: Maharashtra
+    msme_category: small
+    turnover: {"2022-23": 7200000, "2023-24": 8400000, "2024-25": 9600000}
+    net_worth_inr: 3200000
+    sectors: [IT hardware, CCTV and surveillance, electrical installation]
+    documents:
+      - {doc_type: gst, title: GST registration}
+      - {doc_type: pan, title: PAN card}
+      - {doc_type: udyam, title: Udyam certificate}
+      - {doc_type: itr, title: "ITRs AY 2023-24 to 2025-26"}
+      - {doc_type: iso, title: "ISO 9001:2015 certificate", valid_days: -30}
+      - {doc_type: audited_financials, title: "Audited balance sheets FY23-FY25", valid_days: 200}
+    projects:
+      - {title: "Supply of 60 desktop computers", client_name: "Collector Office, Satara", client_type: state_govt, value_inr: 2800000, ended_days_ago: 300, kinds: [it_hardware], certificate: true}
+      - {title: "CCTV installation at 12 police stations", client_name: "Pune Rural Police", client_type: state_govt, value_inr: 3500000, ended_days_ago: 450, kinds: [cctv], certificate: true}
+      - {title: "CCTV cameras at 8 municipal schools", client_name: "Pimpri Chinchwad Municipal Corporation", client_type: state_govt, value_inr: 2200000, ended_days_ago: 200, kinds: [cctv], certificate: false}
+      - {title: "Office LAN and Wi-Fi for a hospital", client_name: "Sahyadri Hospitals", client_type: private, value_inr: 1800000, ended_days_ago: 150, kinds: [networking], certificate: true}
+      - {title: "Electrical wiring and DB panels for a warehouse", client_name: "Central Warehousing Corporation", client_type: psu, value_inr: 2600000, ended_days_ago: 600, kinds: [electrical], certificate: true}
+      - {title: "Supply of 40 laser printers", client_name: "Post Office, Kolhapur Division", client_type: central_govt, value_inr: 1500000, ended_days_ago: 1300, kinds: [it_hardware], certificate: true}
+
+  - key: weak
+    name: "Eval Weak: Nimbus Traders"
+    gstin: "27AAHFN3003C1Z3"
+    state: Maharashtra
+    msme_category: micro
+    turnover: {"2022-23": 1600000, "2023-24": 2100000, "2024-25": 2400000}
+    net_worth_inr: 500000
+    sectors: [IT hardware, CCTV and surveillance]
+    documents:
+      - {doc_type: gst, title: GST registration}
+      - {doc_type: pan, title: PAN card}
+      - {doc_type: udyam, title: Udyam certificate}
+    projects:
+      - {title: "Supply of 15 laptops", client_name: "Shree Ganesh Logistics", client_type: private, value_inr: 600000, ended_days_ago: 200, kinds: [it_hardware], certificate: true}
+      - {title: "CCTV cameras for a chain of 6 shops", client_name: "Patil Jewellers", client_type: private, value_inr: 400000, ended_days_ago: 100, kinds: [cctv], certificate: false}
+      - {title: "Supply of 20 desktop computers", client_name: "Gram Panchayat Wagholi", client_type: state_govt, value_inr: 900000, ended_days_ago: 400, kinds: [it_hardware], certificate: true}
