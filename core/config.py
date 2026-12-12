@@ -5,8 +5,11 @@ exactly one place.
 """
 
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 # Fixed in the DB schema (tender_chunks.embedding, companies.profile_embedding).
 # 1024 = bge-m3: runs locally, free, multilingual (Hindi + English tenders).
@@ -45,6 +48,69 @@ class Settings(BaseSettings):
     fetch_user_agent: str = "TenderScoutBot/0.1 (+https://github.com/your-org/tenderscout)"
     fetch_min_interval_s: float = 2.0  # per host
     fetch_max_pages: int = 5  # listing pages per run, per portal
+
+    # LLM (core/llm). Credentials, in the order the client uses them:
+    # 1. ANTHROPIC_API_KEY from the environment or .env (read here because
+    #    pydantic-settings loads .env into Settings, not into os.environ, so
+    #    the SDK alone would never see a key that's only in .env);
+    # 2. otherwise the SDK's own lookup: ANTHROPIC_AUTH_TOKEN, or an
+    #    `ant auth login` profile.
+    # SecretStr keeps the key out of reprs, logs and tracebacks.
+    anthropic_api_key: SecretStr | None = None
+    # Which LLMClient get_llm() builds. "gemini" runs on Google's free tier
+    # (prompts may be used by Google: demo data only, see docs/agents.md).
+    llm_provider: Literal["anthropic", "gemini"] = "anthropic"
+    gemini_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY")
+    )
+    gemini_free_tier: bool = True  # cost is recorded as $0 on the free tier
+    # Free-tier capacity on the newest models is shed first under load (503s).
+    # After the SDK's retries, an overloaded request is re-sent to this model.
+    gemini_fallback_model: str | None = "gemini-3.5-flash-lite"
+    llm_model: str | None = None  # None: the provider's default (DEFAULT_MODELS)
+    llm_max_tokens: int = 16000
+    llm_timeout_s: float = 180.0
+    # On a safety refusal, the API re-runs the request on a fallback model
+    # inside the same call (server-side; see core/llm/anthropic.py).
+    llm_refusal_fallback: bool = True
+
+    # Agents
+    extract_context_tokens: int = 12000  # budget of tender text per extraction call
+    tender_mcp_url: str = "http://localhost:8101/mcp"
+    company_mcp_url: str = "http://localhost:8102/mcp"
+    # LangGraph checkpoints live in their own Postgres schema, created with
+    # its tables by the saver's own setup() (agents/checkpoint.py), so
+    # Alembic never sees or fights over them.
+    checkpoint_schema: str = "langgraph"
+    # SSE progress events per analysis (a capped Redis Stream) expire after this.
+    events_ttl_s: int = 24 * 3600
+
+
+DEFAULT_MODELS = {
+    "anthropic": "claude-opus-5-5",
+    # Pinned rather than "gemini-flash-latest": the newest model is the most
+    # overloaded on the free tier (measured: 503s), and a pinned id keeps runs
+    # comparable. Google may still serve a newer version under this id; the
+    # version that actually answered is recorded per call (Usage.model).
+    "gemini": "gemini-3.5-flash",
+}
+
+
+def checkpoint_db_url(settings: Settings) -> str:
+    """The app URL in libpq form for psycopg (the checkpointer's driver).
+
+    SQLAlchemy uses asyncpg ('postgresql+asyncpg://'); langgraph-checkpoint-
+    postgres is built on psycopg 3, which takes a plain 'postgresql://' URL.
+    """
+    return (
+        make_url(settings.database_url)
+        .set(drivername="postgresql")
+        .render_as_string(hide_password=False)
+    )
+
+
+def llm_model(settings: Settings) -> str:
+    return settings.llm_model or DEFAULT_MODELS[settings.llm_provider]
 
 
 @lru_cache

@@ -25,6 +25,7 @@ class Base(DeclarativeBase):
     type_annotation_map = {  # noqa: RUF012  (SQLAlchemy reads this class attr)
         dict[str, Any]: JSONB,
         list[dict[str, Any]]: JSONB,
+        list[str]: JSONB,  # lists of plain strings (arrays of text use ARRAY explicitly)
         uuid.UUID: UUID(as_uuid=True),
         datetime: DateTime(timezone=True),
     }

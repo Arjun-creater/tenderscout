@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed mcp-tender mcp-company
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze mcp-tender mcp-company
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -58,6 +58,9 @@ fetch: docker-check  ## Run a portal fetch now: make fetch source=gem
 
 seed: docker-check  ## Demo company + 3 tenders, ingested with real OCR + embeddings
 	docker compose exec worker python -m scripts.seed_demo
+
+analyze:  ## Real bid analysis (calls the LLM, costs money): make analyze tender=DEMO-DESKTOPS-2026
+	uv run python -m agents.run_bid --tender $(tender)
 
 mcp-tender:  ## Run tender-mcp over stdio on the host (what Claude Desktop does)
 	uv run python -m mcp_servers.tender_mcp

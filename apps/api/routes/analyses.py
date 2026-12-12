@@ -1,0 +1,330 @@
+"""Bid analyses: start one, watch it (SSE), ask questions, decide.
+
+    POST /analyses                      start (202; the worker runs it)
+    GET  /analyses/{id}                 everything known so far
+    GET  /analyses/{id}/events          live progress, Server-Sent Events
+    POST /analyses/{id}/questions       ask about the tender while deciding (202)
+    POST /analyses/{id}/decision        bid / no_bid (202; bid drafts the documents)
+
+The API never runs the graph. It validates, records the request in Postgres,
+and enqueues a worker task; results arrive over SSE and in GET.
+
+Concurrency: questions and decisions are only accepted while the analysis is
+`awaiting_decision`, and accepting one moves it to `running` in the same
+transaction, under a row lock (SELECT ... FOR UPDATE). So two clicks on
+"bid", or a question racing a decision, can't both reach the graph: the
+second gets 409.
+"""
+
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from agents.runner import create_analysis
+from agents.state import HumanInput
+from core.config import get_settings, llm_model
+from core.events import TERMINAL_EVENTS, EventBus, get_event_bus
+from core.tasks import TaskQueue, get_task_queue
+from db.models import Analysis, AuditLog, Company, Tender, TenderDocument
+from db.models.enums import AnalysisStatus, HumanDecision, ParseStatus, Recommendation
+from db.session import get_sessions
+
+router = APIRouter(prefix="/analyses", tags=["analyses"])
+
+Sessions = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
+Queue = Annotated[TaskQueue, Depends(get_task_queue)]
+Bus = Annotated[EventBus, Depends(get_event_bus)]
+Text = Annotated[str, StringConstraints(strip_whitespace=True)]
+
+# How long one SSE read waits for new events before re-checking the DB status.
+SSE_BLOCK_MS = 10_000
+
+SETTLED_EVENT = {
+    AnalysisStatus.AWAITING_DECISION: "awaiting_decision",
+    AnalysisStatus.COMPLETED: "completed",
+    AnalysisStatus.FAILED: "failed",
+}
+
+
+class StartAnalysis(BaseModel):
+    tender_id: uuid.UUID
+    company_id: uuid.UUID
+
+
+class Accepted(BaseModel):
+    analysis_id: uuid.UUID
+    status: AnalysisStatus
+    events_url: str
+
+
+class QuestionIn(BaseModel):
+    question: Annotated[Text, Field(min_length=3, max_length=1000)]
+    asked_by: Annotated[Text, Field(max_length=255)] | None = None
+
+
+class QuestionAccepted(Accepted):
+    question_id: str
+
+
+class DecisionIn(BaseModel):
+    decision: HumanDecision
+    # Free text until Phase 8 adds authentication; then it comes from the user.
+    decided_by: Annotated[Text, Field(min_length=1, max_length=255)]
+    note: Annotated[Text, Field(max_length=2000)] | None = None
+
+
+class AnalysisView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    company_id: uuid.UUID
+    tender_id: uuid.UUID
+    status: AnalysisStatus
+    model_name: str
+    prompt_version: str
+    recommendation: Recommendation | None
+    score: float | None
+    summary: str | None
+    reasons: list[str]
+    requirements: list[dict[str, Any]]
+    check_results: list[dict[str, Any]]
+    risks: list[dict[str, Any]]
+    missing_documents: list[dict[str, Any]]
+    qa: list[dict[str, Any]]
+    checklist: list[dict[str, Any]]
+    drafts: list[dict[str, Any]]
+    decision: HumanDecision | None
+    decided_by: str | None
+    decided_at: datetime | None
+    decision_note: str | None
+    error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+def _events_url(analysis_id: uuid.UUID) -> str:
+    return f"/analyses/{analysis_id}/events"
+
+
+def _not_found(analysis_id: uuid.UUID) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, f"No analysis {analysis_id}.")
+
+
+@router.post("", status_code=status.HTTP_202_ACCEPTED)
+async def start_analysis(body: StartAnalysis, sessions: Sessions, queue: Queue) -> Accepted:
+    async with sessions() as s:
+        if await s.get(Tender, body.tender_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No tender {body.tender_id}.")
+        if await s.get(Company, body.company_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No company {body.company_id}.")
+        parsed = await s.scalar(
+            select(TenderDocument.id)
+            .where(TenderDocument.tender_id == body.tender_id)
+            .where(TenderDocument.parse_status == ParseStatus.PARSED)
+            .limit(1)
+        )
+    if parsed is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The tender has no parsed document yet: upload a PDF or wait for ingestion.",
+        )
+    analysis = await create_analysis(
+        sessions,
+        company_id=body.company_id,
+        tender_id=body.tender_id,
+        model_name=llm_model(get_settings()),
+    )
+    try:
+        queue.enqueue_analysis(analysis.id)
+    except Exception as exc:
+        await _set(
+            sessions, analysis.id, status=AnalysisStatus.FAILED, error="Could not queue the run."
+        )
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Task queue unavailable.") from exc
+    return Accepted(
+        analysis_id=analysis.id, status=AnalysisStatus.PENDING, events_url=_events_url(analysis.id)
+    )
+
+
+@router.get("/{analysis_id}")
+async def get_analysis(analysis_id: uuid.UUID, sessions: Sessions) -> AnalysisView:
+    async with sessions() as s:
+        row = await s.get(Analysis, analysis_id)
+    if row is None:
+        raise _not_found(analysis_id)
+    return AnalysisView.model_validate(row)
+
+
+async def _accept_input(
+    sessions: async_sessionmaker[AsyncSession],
+    analysis_id: uuid.UUID,
+    *,
+    tool: str,
+    audit_input: dict[str, Any],
+    **changes: Any,
+) -> None:
+    """Move awaiting_decision -> running under a row lock, with an audit row."""
+    async with sessions() as s, s.begin():
+        row = await s.get(Analysis, analysis_id, with_for_update=True)
+        if row is None:
+            raise _not_found(analysis_id)
+        if row.status is not AnalysisStatus.AWAITING_DECISION:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"The analysis is {row.status}, not awaiting a decision.",
+            )
+        row.status = AnalysisStatus.RUNNING
+        for key, value in changes.items():
+            setattr(row, key, value)
+        # Human actions are audited like tool calls: who did what, when.
+        s.add(
+            AuditLog(
+                analysis_id=analysis_id,
+                run_id=row.thread_id,
+                node="human_decision",
+                tool=tool,
+                input=audit_input,
+                output_summary="accepted",
+            )
+        )
+
+
+async def _set(
+    sessions: async_sessionmaker[AsyncSession], analysis_id: uuid.UUID, **values: Any
+) -> None:
+    async with sessions() as s, s.begin():
+        row = await s.get(Analysis, analysis_id)
+        if row is not None:
+            for key, value in values.items():
+                setattr(row, key, value)
+
+
+async def _enqueue_or_revert(
+    sessions: async_sessionmaker[AsyncSession],
+    queue: TaskQueue,
+    analysis_id: uuid.UUID,
+    human: HumanInput,
+    revert: dict[str, Any],
+) -> None:
+    try:
+        queue.enqueue_analysis(analysis_id, human.model_dump(mode="json"))
+    except Exception as exc:
+        # Nothing will run: put the analysis back so the person can retry.
+        await _set(sessions, analysis_id, status=AnalysisStatus.AWAITING_DECISION, **revert)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Task queue unavailable.") from exc
+
+
+@router.post("/{analysis_id}/questions", status_code=status.HTTP_202_ACCEPTED)
+async def ask_question(
+    analysis_id: uuid.UUID, body: QuestionIn, sessions: Sessions, queue: Queue
+) -> QuestionAccepted:
+    question_id = str(uuid.uuid4())
+    await _accept_input(
+        sessions,
+        analysis_id,
+        tool="human.question",
+        # Sizes, not text: the question and its answer are stored in analyses.qa.
+        audit_input={
+            "question_id": question_id,
+            "question_chars": len(body.question),
+            "by": body.asked_by,
+        },
+    )
+    human = HumanInput(
+        action="question", question=body.question, question_id=question_id, by=body.asked_by
+    )
+    await _enqueue_or_revert(sessions, queue, analysis_id, human, revert={})
+    return QuestionAccepted(
+        analysis_id=analysis_id,
+        status=AnalysisStatus.RUNNING,
+        events_url=_events_url(analysis_id),
+        question_id=question_id,
+    )
+
+
+@router.post("/{analysis_id}/decision", status_code=status.HTTP_202_ACCEPTED)
+async def submit_decision(
+    analysis_id: uuid.UUID, body: DecisionIn, sessions: Sessions, queue: Queue
+) -> Accepted:
+    await _accept_input(
+        sessions,
+        analysis_id,
+        tool="human.decision",
+        audit_input={
+            "decision": body.decision,
+            "by": body.decided_by,
+            "note_chars": len(body.note or ""),
+        },
+        # Recorded now, not when the worker finishes: the person's decision
+        # stands even if drafting the documents fails afterwards.
+        decision=body.decision,
+        decided_by=body.decided_by,
+        decision_note=body.note,
+        decided_at=datetime.now(UTC),
+    )
+    human = HumanInput(action=body.decision.value, by=body.decided_by, note=body.note)
+    revert = {"decision": None, "decided_by": None, "decision_note": None, "decided_at": None}
+    await _enqueue_or_revert(sessions, queue, analysis_id, human, revert)
+    return Accepted(
+        analysis_id=analysis_id, status=AnalysisStatus.RUNNING, events_url=_events_url(analysis_id)
+    )
+
+
+async def _existing(analysis_id: uuid.UUID, sessions: Sessions) -> uuid.UUID:
+    """A dependency, so a 404 is returned before the event stream starts."""
+    async with sessions() as s:
+        if await s.get(Analysis, analysis_id) is None:
+            raise _not_found(analysis_id)
+    return analysis_id
+
+
+async def _status(
+    sessions: async_sessionmaker[AsyncSession], analysis_id: uuid.UUID
+) -> Analysis | None:
+    async with sessions() as s:
+        return await s.get(Analysis, analysis_id)
+
+
+@router.get("/{analysis_id}/events", response_class=EventSourceResponse)
+async def stream_events(
+    analysis_id: Annotated[uuid.UUID, Depends(_existing)],
+    sessions: Sessions,
+    bus: Bus,
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> AsyncIterator[ServerSentEvent]:
+    """Replay events after Last-Event-ID, then follow live ones.
+
+    The stream ends when the run settles (awaiting_decision, completed or
+    failed): the browser should close its EventSource on those events (or it
+    will reconnect, get the same status again and be closed again). After a
+    decision or question, open the stream again with the last event id.
+    If the events have expired from Redis, the current status from Postgres
+    is sent instead, so a client is never left waiting on a finished run.
+    """
+    cursor = last_event_id
+    settled = False
+    while True:
+        batch = await bus.read(analysis_id, cursor)
+        if not batch:
+            if settled:
+                return
+            row = await _status(sessions, analysis_id)
+            if row is not None and row.status in SETTLED_EVENT:
+                yield ServerSentEvent(
+                    event=SETTLED_EVENT[row.status], data={"status": row.status, "error": row.error}
+                )
+                return
+            batch = await bus.read(analysis_id, cursor, block_ms=SSE_BLOCK_MS)
+            if not batch:
+                continue  # FastAPI sends a keep-alive comment while we wait
+        for e in batch:
+            yield ServerSentEvent(event=e.event, data=e.data, id=e.id)
+            cursor = e.id
+        settled = batch[-1].event in TERMINAL_EVENTS

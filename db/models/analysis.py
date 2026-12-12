@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.base import Base, IdMixin, TimestampMixin, str_enum
@@ -47,11 +47,14 @@ class Analysis(IdMixin, TimestampMixin, Base):
 
     requirements / check_results / risks are JSONB, not child tables: they are
     produced and read as a unit per analysis, and their shape will evolve with
-    prompts. Pydantic schemas (Phase 3) enforce source_page / source_quote on
+    prompts. Pydantic models (agents/state.py) enforce source_page / source_quote on
     every requirement and status + evidence on every check result.
     """
 
     __tablename__ = "analyses"
+    __table_args__ = (
+        CheckConstraint("score IS NULL OR (score >= 0 AND score <= 100)", name="score_range"),
+    )
 
     company_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"), index=True
@@ -78,7 +81,20 @@ class Analysis(IdMixin, TimestampMixin, Base):
         str_enum(Recommendation, "recommendation")
     )
     summary: Mapped[str | None] = mapped_column(Text)
+    # Aggregator output (agents/scoring.py): 0-100, the reasons behind the
+    # recommendation, and the documents the company must arrange.
+    score: Mapped[float | None]
+    reasons: Mapped[list[str]] = mapped_column(default=list, server_default="[]")
+    missing_documents: Mapped[list[dict[str, Any]]] = mapped_column(
+        default=list, server_default="[]"
+    )
     error: Mapped[str | None] = mapped_column(Text)
+
+    # After the human decision: Q&A asked while deciding, and (on bid) the
+    # compliance checklist and document drafts. Same JSONB reasoning as above.
+    qa: Mapped[list[dict[str, Any]]] = mapped_column(default=list, server_default="[]")
+    checklist: Mapped[list[dict[str, Any]]] = mapped_column(default=list, server_default="[]")
+    drafts: Mapped[list[dict[str, Any]]] = mapped_column(default=list, server_default="[]")
 
     # Human-in-the-loop: the final call is always a person's.
     decision: Mapped[HumanDecision | None] = mapped_column(
@@ -86,6 +102,7 @@ class Analysis(IdMixin, TimestampMixin, Base):
     )
     decided_by: Mapped[str | None] = mapped_column(String(255))
     decided_at: Mapped[datetime | None]
+    decision_note: Mapped[str | None] = mapped_column(Text)
 
     company: Mapped["Company"] = relationship(back_populates="analyses")
     tender: Mapped["Tender"] = relationship(back_populates="analyses")

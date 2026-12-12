@@ -11,7 +11,7 @@ celery_app = Celery(
     "tenderscout",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["apps.worker.tasks.ingest", "apps.worker.tasks.fetch"],
+    include=["apps.worker.tasks.ingest", "apps.worker.tasks.fetch", "apps.worker.tasks.analysis"],
 )
 celery_app.conf.update(
     task_serializer="json",

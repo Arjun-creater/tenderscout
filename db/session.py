@@ -31,3 +31,10 @@ async def get_session() -> AsyncIterator[AsyncSession]:
     """FastAPI dependency: one session per request."""
     async with get_sessionmaker()() as session:
         yield session
+
+
+def get_sessions() -> async_sessionmaker[AsyncSession]:
+    """FastAPI dependency: the session factory, for endpoints that need several
+    short transactions (or a session inside a streaming response, which
+    outlives a per-request session)."""
+    return get_sessionmaker()

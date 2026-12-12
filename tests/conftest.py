@@ -77,6 +77,49 @@ def migrated_db_url() -> Iterator[str]:
     yield url
 
 
+class _TaskGate:
+    """An asyncio lock that the task holding it may re-enter (nested sessions)."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._owner: asyncio.Task[Any] | None = None
+        self._depth = 0
+
+    async def enter(self) -> None:
+        task = asyncio.current_task()
+        if self._owner is not None and self._owner is task:
+            self._depth += 1
+            return
+        await self._lock.acquire()
+        self._owner, self._depth = task, 1
+
+    def exit(self) -> None:
+        self._depth -= 1
+        if self._depth == 0:
+            self._owner = None
+            self._lock.release()
+
+
+def _serialized_session_class(gate: _TaskGate) -> type[AsyncSession]:
+    class SerializedSession(AsyncSession):
+        async def __aenter__(self) -> "SerializedSession":
+            await gate.enter()
+            try:
+                await super().__aenter__()
+            except BaseException:
+                gate.exit()
+                raise
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            try:
+                await super().__aexit__(*exc)
+            finally:
+                gate.exit()
+
+    return SerializedSession
+
+
 @pytest.fixture
 async def sessions(migrated_db_url: str) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """A session factory whose work is rolled back after each test.
@@ -85,13 +128,23 @@ async def sessions(migrated_db_url: str) -> AsyncIterator[async_sessionmaker[Asy
     transaction that is never committed. session.commit() / session.begin()
     in the code under test only use SAVEPOINTs, so tests stay isolated and the
     DB stays empty, even for code that opens several sessions (the pipeline).
+
+    Concurrency: the agents run MCP calls in parallel, and in production each
+    session gets its own pooled connection. Here they all share ONE
+    connection, where two sessions' SAVEPOINTs would interleave ("savepoint
+    does not exist"). So sessions take turns: each holds a gate for its
+    lifetime (re-entrant per task, for nested sessions). Tests still exercise
+    the concurrent code paths; only the DB access is serialised.
     """
     engine = create_async_engine(migrated_db_url)
     async with engine.connect() as conn:
         trans = await conn.begin()
         try:
             yield async_sessionmaker(
-                bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False
+                bind=conn,
+                class_=_serialized_session_class(_TaskGate()),
+                join_transaction_mode="create_savepoint",
+                expire_on_commit=False,
             )
         finally:
             await trans.rollback()
@@ -100,7 +153,12 @@ async def sessions(migrated_db_url: str) -> AsyncIterator[async_sessionmaker[Asy
 
 @pytest.fixture
 async def session(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncSession]:
-    async with sessions() as s:
+    """One session for the whole test, outside the gate (it lives for the whole
+    test, so gating it would block every other session, e.g. MCP tool calls)."""
+    plain = async_sessionmaker(
+        bind=sessions.kw["bind"], join_transaction_mode="create_savepoint", expire_on_commit=False
+    )
+    async with plain() as s:
         yield s
 
 

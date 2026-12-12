@@ -5,9 +5,12 @@ portals, or manual PDF upload), check a company's eligibility against every
 rule in the tender, flag risky clauses, and recommend bid / no-bid with every
 claim citing the tender page it came from. A human always makes the final call.
 
-> Status: **Phase 3**: MCP servers (`tender-mcp`, `company-mcp`) on top of
-> ingestion (manual upload + GeM fetcher → parse → OCR → chunk → embed).
-> Agents come next.
+> Status: **Phase 5**: the full bid-analysis flow over a REST + SSE API.
+> The graph checks eligibility in parallel, recommends, then **pauses for a
+> person** (Postgres-checkpointed, so it can wait for days). While deciding,
+> the person can ask questions answered only from cited tender pages; on
+> "bid" it drafts the documents and a compliance checklist.
+> Next: the web frontend.
 
 ## Quick start
 
@@ -29,6 +32,19 @@ make fetch source=gem   # run the GeM fetcher now (beat also runs it daily, 06:3
 
 # MCP servers (see docs/mcp.md for Claude Desktop / MCP Inspector setup)
 make seed               # demo company + tenders, prints ids to try
+
+# Bid analysis with a real LLM (see docs/agents.md). Gemini free tier or Claude.
+make analyze tender=DEMO-DESKTOPS-2026     # CLI: runs to the decision point
+
+# ...or through the API (the worker runs it; progress streams over SSE)
+curl -X POST localhost:8000/analyses -H 'content-type: application/json' \
+     -d '{"tender_id": "<id>", "company_id": "<id>"}'
+curl -N localhost:8000/analyses/<analysis_id>/events
+curl -X POST localhost:8000/analyses/<analysis_id>/questions \
+     -H 'content-type: application/json' -d '{"question": "What is the warranty period?"}'
+curl -X POST localhost:8000/analyses/<analysis_id>/decision \
+     -H 'content-type: application/json' -d '{"decision": "bid", "decided_by": "Asha"}'
+curl localhost:8000/analyses/<analysis_id>   # results, Q&A, checklist, drafts
 ```
 
 The first `make up` downloads the bge-m3 model (~2.3 GB) into a volume; the
@@ -51,9 +67,9 @@ Port taken? Set `POSTGRES_PORT=5433` (etc.) in `.env` and update `DATABASE_URL`.
 ## Layout
 
 ```
-apps/api/        FastAPI app (main.py, routes/, health checks)
-apps/worker/     Celery app, tasks (ingest_document, fetch_tenders), beat schedule
-core/            settings, object storage, embeddings, task queue (each behind an interface)
+apps/api/        FastAPI app (main.py, routes/: tenders, analyses + SSE, health checks)
+apps/worker/     Celery app, tasks (ingest_document, fetch_tenders, advance_analysis), beat schedule
+core/            settings, object storage, embeddings, task queue, event bus (each behind an interface)
 db/              SQLAlchemy models, async session, Alembic migrations
 ingestion/
   parsing/       PyMuPDF parsing, OCR, header/footer cleanup, page-aware chunker
@@ -63,9 +79,18 @@ mcp_servers/
   common/        injected deps, audit decorator, stdio/HTTP CLI
   tender_mcp/    search_tenders, get_tender, get_tender_chunks, get_corrigenda
   company_mcp/   get_profile, list_documents, get_past_projects, flag_missing_document
-scripts/         seed_demo.py (also used by the MCP tests)
-docs/mcp.md      transports, Claude Desktop + Inspector setup, design notes
-agents/ evals/   (later phases)
+core/llm/        LLMClient interface, AnthropicLLM, GeminiLLM, FakeLLM, price table
+agents/
+  bid_graph.py   the LangGraph graph; state.py (BidState, Requirement, CheckResult, Risk)
+  nodes/         load/extract/validate, checkers, risk, aggregate, decision, qa, bid_docs
+  prompts/       versioned prompts + output schemas, versions.lock.json
+  citations.py   checks every quote is on its cited page
+  scoring.py     deterministic score + bid / no_bid / needs_review
+  checkpoint.py  Postgres checkpointer + strict serializer allowlist
+  runner.py      advance(): start / resume / recover a run, save it, publish events; run_bid.py is the CLI
+scripts/         seed_demo.py (also used by the MCP and agent tests)
+docs/            mcp.md (transports, Claude Desktop), agents.md (the graph, design notes)
+evals/           (later phase)
 tests/           fixtures/ holds the PDFs + the script that generates them
 ```
 
@@ -80,7 +105,7 @@ tests/           fixtures/ holds the PDFs + the script that generates them
 | `tender_documents` | PDFs (main, corrigendum, annexure, BoQ), deduplicated by sha256 |
 | `tender_chunks` | Page-aware text chunks + `vector(1024)` embedding, HNSW index |
 | `matches` | Matching-graph output, with the score from each funnel stage |
-| `analyses` | Bid-analysis output + model name, prompt version, LangGraph thread, human decision |
+| `analyses` | Bid-analysis output (requirements, results, risks, score, reasons, missing docs) + model name, prompt version, LangGraph thread, human decision |
 | `audit_log` | Every agent tool call: tool, input, output summary, latency, tokens, cost |
 | `document_flags` | Documents a company is missing for a tender (raised by agents via `flag_missing_document`) |
 
@@ -108,6 +133,47 @@ Network → `all-bids-data` → Save response) over that file and run
 `make test`.
 
 ## Design decisions
+
+### Human decision, Q&A and the API (Phase 5)
+
+Full notes in [docs/agents.md](docs/agents.md#phase-5-the-human-decision). In short:
+- **`interrupt()` + a Postgres checkpointer.** The graph pauses at
+  `human_decision` and its state is saved in Postgres (own `langgraph`
+  schema). Any worker can resume it, days later, with `Command(resume=...)`.
+- **The worker runs graphs, not the API.** The API records the request
+  (row lock: a second click gets 409) and enqueues it; progress goes to a
+  **Redis Stream**, which the SSE endpoint replays from `Last-Event-ID`, so a
+  reconnecting browser misses nothing.
+- **Idempotent resumes.** A redelivered task continues from the last
+  checkpoint and skips a question or decision that was already applied.
+- **Q&A can't make things up.** Every quote in an answer is verified on its
+  page; otherwise the answer is "Not found in tender."
+- **Drafts are checked in code.** Every GSTIN / PAN / Udyam number and rupee
+  amount must match the profile or tender text, or it is flagged. The
+  checklist uses no LLM at all.
+- **Strict checkpoint deserialisation:** only allowlisted state types can be
+  loaded from the checkpoint table.
+
+### Bid-analysis agent (Phase 4)
+
+Full notes are in [docs/agents.md](docs/agents.md). In short:
+- **The LLM reads; code decides.** Extraction outputs typed parameters, and
+  turnover, dates and certificate validity are compared in Python. The LLM
+  only judges "similar work". The recommendation comes from explicit rules,
+  never from a model's verdict.
+- **Four checkers run in parallel** (a LangGraph fan-out). They merge
+  through an `operator.add` reducer on `results`, and the aggregator waits
+  for all four.
+- **Every quote is verified** against the stored text of its cited page and
+  document. Unverified quotes are flagged and block a "bid".
+- **Never the whole PDF.** The LLM sees retrieved passages under a token
+  budget, with corrigenda always included first.
+- **Prompts are versioned with their output schema** and fingerprinted;
+  editing a shipped prompt fails a test.
+- **Everything is audited:** MCP calls and LLM calls (model, tokens, cost),
+  with prompt version and model stored on the analysis.
+- **Tests use FakeLLM** with in-memory MCP servers on the seeded demo data.
+  The Anthropic adapter is tested against a mock HTTP transport.
 
 ### MCP servers (Phase 3)
 
