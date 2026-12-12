@@ -1,5 +1,6 @@
 """Turn scored runs into a markdown report (evals/results/<run>/report.md)."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,29 +18,41 @@ def num(x: float | None, unit: str = "", digits: int = 1) -> str:
     return "n/a" if x is None else f"{x:,.{digits}f}{unit}"
 
 
-def summary_table(s: Summary, cost_note: str) -> str:
-    rows = [
-        ("Requirement extraction: precision", pct(s.precision)),
-        ("Requirement extraction: recall", pct(s.recall)),
-        ("Requirement extraction: F1", pct(s.f1)),
-        ("Numbers read right (turnover, net worth, experience)", pct(s.params_accuracy)),
-        ("Mandatory / optional read right", pct(s.mandatory_accuracy)),
-        ("Corrigenda handled (amendment found, replaced criterion dropped)", pct(s.corrigendum_ok)),
-        ("Citations whose quote is on the cited page", pct(s.citation_verified)),
-        ("Citations pointing to the labelled document and page", pct(s.citation_page)),
-        ("Check status right (met / not met / missing doc / unclear)", pct(s.status_accuracy)),
-        ("**Verdict accuracy** (bid / needs review / no bid)", f"**{pct(s.verdict_accuracy)}**"),
-        ("Unsafe bids (said bid, should be no bid)", str(s.unsafe_bids)),
-        ("Missed bids (said no bid, should be bid)", str(s.missed_bids)),
-        ("Latency per analysis: mean / p50 / p95",
-         f"{num(s.latency_mean, ' s')} / {num(s.latency_p50, ' s')} / {num(s.latency_p95, ' s')}"),
-        ("LLM calls per analysis (mean)", num(s.calls_mean)),
-        ("Tokens per analysis: input / output (mean)",
-         f"{num(s.tokens_in_mean, digits=0)} / {num(s.tokens_out_mean, digits=0)}"),
-        ("Cost per analysis (mean)",
-         f"${s.cost_mean:.4f}" if s.cost_mean is not None else cost_note),
-    ]  # fmt: skip
-    return "| Metric | Value |\n|---|---|\n" + "\n".join(f"| {a} | {b} |" for a, b in rows)
+ROWS: list[tuple[str, Callable[[Summary], str]]] = [
+    ("Requirement extraction: precision", lambda s: pct(s.precision)),
+    ("Requirement extraction: recall", lambda s: pct(s.recall)),
+    ("Requirement extraction: F1", lambda s: pct(s.f1)),
+    ("Numbers read right (turnover, net worth, experience)", lambda s: pct(s.params_accuracy)),
+    ("Mandatory / optional read right", lambda s: pct(s.mandatory_accuracy)),
+    ("Corrigenda handled (amendment found, replaced one dropped)", lambda s: pct(s.corrigendum_ok)),
+    ("Citations whose quote is on the cited page", lambda s: pct(s.citation_verified)),
+    ("Citations pointing to the labelled document and page", lambda s: pct(s.citation_page)),
+    ("Check status right (met / not met / missing doc / unclear)",
+     lambda s: pct(s.status_accuracy)),
+    ("**Verdict accuracy** (bid / needs review / no bid)",
+     lambda s: f"**{pct(s.verdict_accuracy)}**"),
+    ("Unsafe bids (said bid, should be no bid)", lambda s: str(s.unsafe_bids)),
+    ("Missed bids (said no bid, should be bid)", lambda s: str(s.missed_bids)),
+    ("Latency per analysis: mean / p95",
+     lambda s: f"{num(s.latency_mean, ' s')} / {num(s.latency_p95, ' s')}"),
+    ("LLM calls per analysis (mean)", lambda s: num(s.calls_mean)),
+    ("Tokens per analysis: input / output (mean)",
+     lambda s: f"{num(s.tokens_in_mean, digits=0)} / {num(s.tokens_out_mean, digits=0)}"),
+    ("Analyses (crashed)", lambda s: f"{s.runs} ({s.crashed})"),
+]  # fmt: skip
+
+
+def summary_table(columns: list[tuple[str, Summary]], cost: str) -> str:
+    """One column per suite (all / core / hard), one row per metric."""
+    names = [n for n, _ in columns]
+    lines = ["| Metric | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
+    lines += [f"| {label} | " + " | ".join(f(s) for _, s in columns) + " |" for label, f in ROWS]
+    lines.append(f"| Cost per analysis | {cost} |" + " |" * (len(names) - 1))
+    return "\n".join(lines)
+
+
+def cost_text(s: Summary, note: str) -> str:
+    return f"${s.cost_mean:.4f}" if s.cost_mean is not None else note
 
 
 def confusion_table(s: Summary) -> str:
@@ -108,12 +121,13 @@ def problems(scores: list[RunScore]) -> str:
 
 
 def render(
-    summary: Summary,
+    columns: list[tuple[str, Summary]],
     scores: list[RunScore],
     tenders: dict[str, TenderLabel],
     meta: dict[str, Any],
 ) -> str:
-    cost_note = meta.get("cost_note", "not priced")
+    summary = columns[0][1]  # "all"
+    cost = cost_text(summary, meta.get("cost_note", "not priced"))
     companies = ", ".join(meta["companies"])
     dataset = (
         f"{len(tenders)} synthetic tenders x companies {companies} = {summary.runs} analyses "
@@ -128,7 +142,7 @@ def render(
 
 ## Summary
 
-{summary_table(summary, cost_note)}
+{summary_table(columns, cost)}
 
 Verdict accuracy by company: {by_company}.
 

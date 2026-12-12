@@ -1,13 +1,14 @@
 # Eval dataset
 
-30 synthetic tenders and 3 synthetic companies, with the answers a careful
+40 synthetic tenders (30 core, 10 hard) and 3 synthetic companies, with the answers a careful
 reader would give. Everything here is made up: no real tender, buyer or company.
 
 ```
 companies.yaml        the three eval companies: strong, medium, weak
-tenders/T01..T30.yaml one file per tender: its text AND its labels
+tenders/T01..T40.yaml one file per tender: its text AND its labels
 pdfs/T01/main.pdf     the tender rendered to PDF (also annexure.pdf, corrigendum.pdf)
-author.py             how the tenders were written (edit specs here, not the YAML)
+author.py             how the core tenders were written (edit specs here, not the YAML)
+hard.py               the hard suite, T31-T40
 ```
 
 `make eval-dataset` regenerates the YAML and PDFs from `author.py`;
@@ -27,6 +28,7 @@ documents:                   # the text, page by page; rendered by evals/render.
     pages:
       - blocks: [{type: heading, text: ...}, {type: para, text: ...}, {type: table, rows: ...}]
         scanned: false       # true: rendered as an image, so the pipeline must OCR it
+        noisy: false         # with scanned: a poor scan (skewed, speckled, 150 dpi)
 requirements:                # what extraction should find
   - id: R1
     kind: turnover           # turnover | net_worth | experience | certificate | technical | other
@@ -55,6 +57,37 @@ Other fields, when relevant: `mandatory: false` (optional criteria),
 experience parameters (`min_similar_projects`, `min_project_value_inr`,
 `experience_years`, `government_clients_only`, and `work_kinds`: which
 project kinds count as similar work) and `doc_type` for certificates.
+
+The hard suite (`suite: hard`) adds two:
+
+- `alternative_group`: requirements that are options, not all required
+  ("3 works of 40% OR 2 of 50% OR 1 of 80%"). The company is judged on the
+  option it meets best.
+- `waived_for: [micro, small]`: the criterion doesn't apply to an enterprise
+  of that category holding a valid Udyam certificate (the MSE exemption from
+  turnover and experience in Indian public procurement).
+
+## The hard suite
+
+The first runs showed the core 30 are too clean: a cheap model scored the same
+as the perfect reader. T31-T40 are built around how real readings go wrong:
+long tenders (20-48 pages of general conditions) with the criteria scattered
+or only cross-referenced to an annexure; noisy scans of the eligibility page
+or the corrigendum; a corrigendum that changes one cell of the criteria table;
+amounts in a "Rs. in Lakhs" column; alternative criteria; MSE waivers; and
+traps such as ISO 27001 where ISO 9001 is asked for, or a turnover criterion
+that applies to the OEM, not the bidder. Reports show core and hard in separate columns,
+because an average over both would hide the hard cases.
+
+Even the perfect reader doesn't reach 100% here (80% verdict accuracy), and
+that is the point: it shows what the pipeline outside the LLM can't do yet.
+
+- Noisy scans (T32, T39): OCR changes the text, so a correct quote can't be
+  matched to the page. The citation is unverified and the verdict falls back
+  to needs_review: safe, but not the answer.
+- Alternatives (T33) and waivers (T35): the checkers treat every criterion as
+  mandatory for everyone, so they wrongly say no_bid. Both are on the
+  future-work list.
 
 ## Where the expected verdicts come from
 

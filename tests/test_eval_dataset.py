@@ -13,13 +13,15 @@ from datetime import date
 import pymupdf
 import pytest
 
+from agents.state import CheckStatus
 from db.models.enums import Recommendation
-from evals.oracle import expected_verdict
+from evals.oracle import expected_results, expected_verdict
 from evals.render import pdf_path, render_document
 from evals.schema import COMPANY_KEYS, TenderLabel, load_companies, load_tenders
 
 TENDERS = load_tenders()
 COMPANIES = load_companies()
+TODAY = date(2026, 6, 1)
 
 
 def _norm(text: str) -> str:
@@ -32,7 +34,8 @@ def _page_text(tender: TenderLabel, kind: str, page: int) -> str:
 
 
 def test_dataset_shape() -> None:
-    assert [t.id for t in TENDERS] == [f"T{i:02d}" for i in range(1, 31)]
+    assert [t.id for t in TENDERS] == [f"T{i:02d}" for i in range(1, 41)]
+    assert [t.id for t in TENDERS if t.suite == "hard"] == [f"T{i}" for i in range(31, 41)]
     assert set(COMPANIES) == set(COMPANY_KEYS)
     assert sum(len(t.active) for t in TENDERS) > 100
 
@@ -72,8 +75,45 @@ def test_expected_verdicts_follow_the_policy(tender: TenderLabel) -> None:
 
 def test_verdicts_are_spread_across_outcomes() -> None:
     """A dataset where one answer is always right can't tell a good system from a bad one."""
+    core = [t for t in TENDERS if t.suite == "core"]
     for key in COMPANY_KEYS:
-        counts = Counter(t.expected[key] for t in TENDERS)
+        counts = Counter(t.expected[key] for t in core)
         assert len(counts) == 3, (key, counts)
-    strong = Counter(t.expected["strong"] for t in TENDERS)
+    strong = Counter(t.expected["strong"] for t in core)
     assert strong[Recommendation.BID] >= 10
+
+
+def _tender(tender_id: str) -> TenderLabel:
+    return next(t for t in TENDERS if t.id == tender_id)
+
+
+def test_oracle_waives_criteria_for_micro_and_small_with_udyam() -> None:
+    # T35: turnover and experience are waived for MSEs. Nimbus (micro, Udyam)
+    # passes on the waiver alone; without it, the ₹1 Cr turnover rule sinks it.
+    t35 = _tender("T35")
+    weak = COMPANIES["weak"]
+    assert expected_verdict(t35, weak, TODAY) == Recommendation.BID
+    no_waiver = t35.model_copy(
+        update={"requirements": [r.model_copy(update={"waived_for": []}) for r in t35.requirements]}
+    )
+    assert expected_verdict(no_waiver, weak, TODAY) == Recommendation.NO_BID
+
+
+def test_oracle_judges_alternatives_on_the_best_one() -> None:
+    # T33: "(a) 3 works of 40% OR (b) 2 of 50% OR (c) 1 of 80%". Apex meets
+    # some option but not all of them; read as three separate rules, it would fail.
+    t33 = _tender("T33")
+    strong = COMPANIES["strong"]
+    results = {r.requirement_id: r.status for r in expected_results(t33, strong, TODAY)}
+    options = [r.id for r in t33.requirements if r.alternative_group == "experience"]
+    assert CheckStatus.MET in {results[i] for i in options}
+    assert expected_verdict(t33, strong, TODAY) == Recommendation.BID
+    all_required = t33.model_copy(
+        update={
+            "requirements": [
+                r.model_copy(update={"alternative_group": None}) for r in t33.requirements
+            ]
+        }
+    )
+    if {results[i] for i in options} != {CheckStatus.MET}:
+        assert expected_verdict(all_required, strong, TODAY) != Recommendation.BID

@@ -158,7 +158,7 @@ async def seed(
     today: date | None = None,
 ) -> dict[str, uuid.UUID]:
     """Create the demo company and tenders. Returns their ids by name."""
-    today = today or date.today()
+    today = today or datetime.now(UTC).date()  # UTC, like the API
     ids: dict[str, uuid.UUID] = {}
 
     async with sessions() as session, session.begin():

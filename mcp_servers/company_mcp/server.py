@@ -6,7 +6,7 @@ idempotent: flagging the same missing document twice returns the open flag.
 
 import re
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -125,7 +125,7 @@ def create_server(deps: ServerDeps) -> MCPServer:
     ) -> CompanyDocumentsResult:
         """The company's documents and certificates, each marked valid / expired /
         no_expiry relative to valid_on, with days until expiry."""
-        on = valid_on or date.today()
+        on = valid_on or datetime.now(UTC).date()  # UTC, like the API
         async with deps.sessions() as session:
             await _get_company_or_error(session, company_id)
             stmt = select(CompanyDocument).where(CompanyDocument.company_id == company_id)

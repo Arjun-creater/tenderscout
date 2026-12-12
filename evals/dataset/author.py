@@ -463,14 +463,13 @@ HARSH = {
 
 
 class Draft:
-    def __init__(self, spec: Spec) -> None:
-        self.spec = spec
+    def __init__(self) -> None:
         self.docs: dict[DocKind, list[Page]] = {}
         self.labels: list[dict[str, Any]] = []
         self.numbers: dict[int, str] = {}  # label index -> clause number, for corrigenda
 
-    def page(self, kind: DocKind, scanned: bool = False) -> Page:
-        page = Page(blocks=[], scanned=scanned)
+    def page(self, kind: DocKind, scanned: bool = False, noisy: bool = False) -> Page:
+        page = Page(blocks=[], scanned=scanned or noisy, noisy=noisy)
         self.docs.setdefault(kind, []).append(page)
         return page
 
@@ -508,7 +507,7 @@ class Draft:
 
 
 def build(spec: Spec) -> TenderLabel:
-    d = Draft(spec)
+    d = Draft()
     w = spec
     scope, specs = SCOPE[w.work]
 
@@ -643,18 +642,44 @@ def build(spec: Spec) -> TenderLabel:
             )
         )
 
-    reqs = [ExpectedRequirement(id=f"R{i}", **lab) for i, lab in enumerate(d.labels, start=1)]
-    order: list[DocKind] = ["main", "annexure", "corrigendum"]
-    tender = TenderLabel(
+    return finish(
+        d,
         id=w.id,
         title=w.title,
         organization=w.organization,
-        value_inr=w.value,
+        value=w.value,
         deadline_days=w.deadline_days,
         tests=w.tests,
+        high_risk=bool(w.harsh),
+    )
+
+
+def finish(
+    d: Draft,
+    *,
+    id: str,
+    title: str,
+    organization: str,
+    value: int | None,
+    tests: str,
+    high_risk: bool,
+    deadline_days: int = 30,
+    suite: Literal["core", "hard"] = "core",
+) -> TenderLabel:
+    """Turn a written draft into a labelled tender, with the oracle's verdicts."""
+    reqs = [ExpectedRequirement(id=f"R{i}", **lab) for i, lab in enumerate(d.labels, start=1)]
+    order: list[DocKind] = ["main", "annexure", "corrigendum"]
+    tender = TenderLabel(
+        id=id,
+        suite=suite,
+        title=title,
+        organization=organization,
+        value_inr=value,
+        deadline_days=deadline_days,
+        tests=tests,
         documents=[TenderDocument(kind=k, pages=d.docs[k]) for k in order if k in d.docs],
         requirements=reqs,
-        high_risk=bool(w.harsh),
+        high_risk=high_risk,
         expected={k: "bid" for k in COMPANY_KEYS},  # filled in by the oracle below
     )
     companies = load_companies()
@@ -1222,8 +1247,9 @@ def _group(clause: Clause, name: str) -> Clause:
 def main() -> None:
     root = DATASET / "tenders"
     root.mkdir(parents=True, exist_ok=True)
-    for spec in specs():
-        tender = build(spec)
+    from evals.dataset.hard import hard_tenders  # hard.py builds on this module
+
+    for tender in [*(build(spec) for spec in specs()), *hard_tenders()]:
         data = tender.model_dump(mode="json", exclude_defaults=True)
         data["expected"] = {k: str(v) for k, v in tender.expected.items()}
         (root / f"{tender.id}.yaml").write_text(

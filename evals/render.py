@@ -6,9 +6,12 @@ find_tables detects), and "scanned" pages that are only a bitmap, so the
 pipeline must OCR them. Rendering is deterministic: same YAML, same PDF text.
 """
 
+import io
+import random
 from pathlib import Path
 
 import pymupdf
+from PIL import Image
 
 from evals.schema import DATASET, Page, TenderDocument, TenderLabel
 
@@ -75,6 +78,22 @@ def _blocks(page: pymupdf.Page, spec: Page, size: float) -> None:
             raise LayoutError(f"page overflows at block {b.text[:40] or b.rows[:1]!r}")
 
 
+def _degrade(png: bytes, seed: str) -> bytes:
+    """Make a scan look like a poor photocopy: skewed by about 1.5 degrees and
+    speckled. Seeded, so the same page always degrades the same way."""
+    rng = random.Random(seed)
+    img = Image.open(io.BytesIO(png)).convert("L")
+    img = img.rotate(rng.uniform(1.2, 1.8), resample=Image.Resampling.BICUBIC, fillcolor=255)
+    px = img.load()
+    assert px is not None
+    w, h = img.size
+    for _ in range(w * h // 400):  # about 0.25% of pixels become dark specks
+        px[rng.randrange(w), rng.randrange(h)] = rng.randrange(0, 90)
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
 def _header_footer(page: pymupdf.Page, header: str, n: int, total: int) -> None:
     page.insert_text((MARGIN, 40), header, fontsize=8, fontname=FONT)
     page.insert_text((A4.width / 2 - 25, A4.height - 30), f"Page {n} of {total}", fontsize=8)
@@ -91,7 +110,9 @@ def render_document(tender: TenderLabel, doc: TenderDocument) -> bytes:
             sp = scratch.new_page(width=A4.width, height=A4.height)
             _header_footer(sp, header, n, total)
             _blocks(sp, spec, size=12)  # a little larger, as scans usually are legible print
-            png = sp.get_pixmap(dpi=200).tobytes("png")
+            png = sp.get_pixmap(dpi=150 if spec.noisy else 200).tobytes("png")
+            if spec.noisy:
+                png = _degrade(png, seed=f"{tender.id}/{doc.kind}/{n}")
             page = out.new_page(width=A4.width, height=A4.height)
             page.insert_image(page.rect, stream=png)
         else:

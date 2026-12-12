@@ -41,6 +41,9 @@ class Page(BaseModel):
     scanned: bool = Field(
         default=False, description="Rendered as an image with no text layer: must be OCR'd."
     )
+    noisy: bool = Field(
+        default=False, description="A poor scan: skewed, speckled, lower resolution."
+    )
 
 
 class TenderDocument(BaseModel):
@@ -66,6 +69,16 @@ class ExpectedRequirement(BaseModel):
     )
     conflict_group: str | None = Field(
         default=None, description="Same label on every version of a self-contradicting criterion."
+    )
+    alternative_group: str | None = Field(
+        default=None,
+        description="Same label on criteria the tender offers as alternatives "
+        "(e.g. 3 orders of 40% OR 2 of 50%): meeting any one of them is enough.",
+    )
+    waived_for: list[MsmeCategory] = Field(
+        default_factory=list,
+        description="MSE categories exempt from this criterion if they hold a valid Udyam "
+        "certificate (a common relaxation in Indian public procurement).",
     )
     # Parameters, as in agents.state.Requirement. Only the relevant ones are set.
     min_turnover_inr: int | None = None
@@ -102,6 +115,9 @@ class ExpectedRequirement(BaseModel):
 
 class TenderLabel(BaseModel):
     id: str
+    suite: Literal["core", "hard"] = Field(
+        default="core", description="hard: long documents, poor scans and reading traps."
+    )
     title: str
     organization: str
     value_inr: int | None

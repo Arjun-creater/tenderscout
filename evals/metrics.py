@@ -172,6 +172,7 @@ class RunScore:
     llm_calls: int
     cost_usd: float | None
     corrigendum_ok: bool | None = None  # None: the corrigendum changes no criterion
+    suite: str = "core"
     missed: list[str] = field(default_factory=list)
     extra: list[str] = field(default_factory=list)
 
@@ -227,6 +228,7 @@ def score_run(
         matched=len(p.pairs),
         stale=stale,
         corrigendum_ok=corrigendum_ok,
+        suite=tender.suite,
         params_right=sum(params_match(x.pred, x.label, x.key) for x in numeric),
         params_checked=len(numeric),
         mandatory_right=sum(

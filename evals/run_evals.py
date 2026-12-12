@@ -80,12 +80,17 @@ def write_report(run_dir: Path, meta: dict[str, Any]) -> str:
     records = read_runs(run_dir / "runs.jsonl")
     today = date.today()
     scores = [score_run(r, tenders[r["tender"]], companies[r["company"]], today) for r in records]
-    summary = summarize(scores)
+    columns = [("All", summarize(scores))]
+    for suite in ("core", "hard"):  # separately: an average would hide the hard cases
+        mine = [x for x in scores if x.suite == suite]
+        if mine:
+            columns.append((suite.title(), summarize(mine)))
     names = sorted({r["company"] for r in records}, key=COMPANY_KEYS.index)
     run_tenders = {t: tenders[t] for t in sorted({r["tender"] for r in records})}
-    text = report.render(summary, scores, run_tenders, meta | {"companies": names})
+    text = report.render(columns, scores, run_tenders, meta | {"companies": names})
     (run_dir / "report.md").write_text(text)
-    return report.summary_table(summary, meta.get("cost_note", "not priced"))
+    cost = report.cost_text(columns[0][1], meta.get("cost_note", "not priced"))
+    return report.summary_table(columns, cost)
 
 
 def _ocr() -> OcrEngine | None:

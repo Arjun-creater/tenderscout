@@ -1,47 +1,48 @@
 # TenderScout eval results
 
 - **Model:** `fake-llm` · **prompt set:** `bid-v3` · **run:** `perfect-reader`
-- **Dataset:** 30 synthetic tenders x companies strong, medium, weak = 90 analyses (0 crashed)
-- **Written:** 2026-12-12 17:30 UTC by `evals/run_evals.py`
+- **Dataset:** 40 synthetic tenders x companies strong, medium, weak = 120 analyses (0 crashed)
+- **Written:** 2026-12-12 18:40 UTC by `evals/run_evals.py`
 
 ## Summary
 
-| Metric | Value |
-|---|---|
-| Requirement extraction: precision | 100% |
-| Requirement extraction: recall | 100% |
-| Requirement extraction: F1 | 100% |
-| Numbers read right (turnover, net worth, experience) | 100% |
-| Mandatory / optional read right | 100% |
-| Corrigenda handled (amendment found, replaced criterion dropped) | 100% |
-| Citations whose quote is on the cited page | 100% |
-| Citations pointing to the labelled document and page | 100% |
-| Check status right (met / not met / missing doc / unclear) | 100% |
-| **Verdict accuracy** (bid / needs review / no bid) | **100%** |
-| Unsafe bids (said bid, should be no bid) | 0 |
-| Missed bids (said no bid, should be bid) | 0 |
-| Latency per analysis: mean / p50 / p95 | 2.6 s / 2.6 s / 3.0 s |
-| LLM calls per analysis (mean) | 2.5 |
-| Tokens per analysis: input / output (mean) | 2,547 / 578 |
-| Cost per analysis (mean) | $0.0000 |
+| Metric | All | Core | Hard |
+|---|---|---|---|
+| Requirement extraction: precision | 100% | 100% | 100% |
+| Requirement extraction: recall | 97% | 100% | 90% |
+| Requirement extraction: F1 | 99% | 100% | 95% |
+| Numbers read right (turnover, net worth, experience) | 100% | 100% | 100% |
+| Mandatory / optional read right | 100% | 100% | 100% |
+| Corrigenda handled (amendment found, replaced one dropped) | 80% | 100% | 50% |
+| Citations whose quote is on the cited page | 100% | 100% | 100% |
+| Citations pointing to the labelled document and page | 100% | 100% | 100% |
+| Check status right (met / not met / missing doc / unclear) | 99% | 100% | 96% |
+| **Verdict accuracy** (bid / needs review / no bid) | **95%** | **100%** | **80%** |
+| Unsafe bids (said bid, should be no bid) | 0 | 0 | 0 |
+| Missed bids (said no bid, should be bid) | 3 | 0 | 3 |
+| Latency per analysis: mean / p95 | 2.6 s / 3.0 s | 2.6 s / 3.0 s | 2.5 s / 2.7 s |
+| LLM calls per analysis (mean) | 2.5 | 2.5 | 2.6 |
+| Tokens per analysis: input / output (mean) | 3,080 / 572 | 2,547 / 578 | 4,676 / 552 |
+| Analyses (crashed) | 120 (0) | 90 (0) | 30 (0) |
+| Cost per analysis | $0.0000 | | |
 
-Verdict accuracy by company: strong 100%, medium 100%, weak 100%.
+Verdict accuracy by company: strong 95%, medium 95%, weak 95%.
 
 ## Verdicts
 
 | expected \ got | bid | needs_review | no_bid | crashed |
 |---|---|---|---|---|
-| bid | 30 | 0 | 0 | 0 |
-| needs_review | 0 | 19 | 0 | 0 |
-| no_bid | 0 | 0 | 41 | 0 |
+| bid | 37 | 2 | 3 | 0 |
+| needs_review | 0 | 24 | 0 | 0 |
+| no_bid | 0 | 1 | 53 | 0 |
 
 ## Extraction by category
 
 | Category | Precision | Recall |
 |---|---|---|
-| certificate | 100% | 100% |
-| experience | 100% | 100% |
-| financial | 100% | 100% |
+| certificate | 100% | 99% |
+| experience | 100% | 97% |
+| financial | 100% | 95% |
 | manual | 100% | 100% |
 
 ## Per tender
@@ -78,10 +79,28 @@ Verdict accuracy by company: strong 100%, medium 100%, weak 100%.
 | T28 | Scanned corrigendum lowers the experience value. | 100% | ✓ bid | ✓ bid | ✓ no_bid |
 | T29 | Work outside every company's field. | 100% | ✓ no_bid | ✓ no_bid | ✓ no_bid |
 | T30 | Many criteria at once, including two only a person can check. | 100% | ✓ needs_review | ✓ no_bid | ✓ no_bid |
+| T31 | 48 pages; criteria on pages 9, 27 and 44, more text than the context budget. | 100% | ✓ bid | ✓ no_bid | ✓ no_bid |
+| T32 | Eligibility page is a poor scan: skewed and speckled. | 0% | ✗ needs_review (want bid) | ✗ needs_review (want bid) | ✗ needs_review (want no_bid) |
+| T33 | Alternative experience rules as percentages of the estimated cost. | 100% | ✗ no_bid (want bid) | ✓ no_bid | ✓ no_bid |
+| T34 | Trap: a turnover criterion for the OEM, not the bidder. | 100% | ✓ needs_review | ✓ needs_review | ✓ no_bid |
+| T35 | Turnover and experience waived for Micro and Small Enterprises. | 100% | ✓ bid | ✗ no_bid (want bid) | ✗ no_bid (want bid) |
+| T36 | Amounts in a 'Rs. in Lakhs' column; experience split over sub-clauses. | 100% | ✓ bid | ✓ no_bid | ✓ no_bid |
+| T37 | Corrigendum changes one value inside the criteria table. | 100% | ✓ bid | ✓ bid | ✓ no_bid |
+| T38 | 30 pages; criteria only by cross-reference to Annexure-II; 20% penalties. | 100% | ✓ needs_review | ✓ needs_review | ✓ no_bid |
+| T39 | 20 pages; the corrigendum lowering turnover is a poor scan. | 67% | ✓ bid | ✓ bid | ✓ no_bid |
+| T40 | Trap: ISO 27001 is not ISO 9001; seven-year experience window. | 100% | ✓ needs_review | ✓ no_bid | ✓ no_bid |
 
 ## Wrong verdicts and missed requirements
 
-None.
+- **T32 / medium**: verdict needs_review, expected bid. missed R1 Average annual turnover of at least Rs. 30 Lakhs over 3 years; R2 1 similar order(s) of Rs. 20 Lakhs each in 5 years for government clients; R3 Valid GST registration certificate
+- **T32 / strong**: verdict needs_review, expected bid. missed R1 Average annual turnover of at least Rs. 30 Lakhs over 3 years; R2 1 similar order(s) of Rs. 20 Lakhs each in 5 years for government clients; R3 Valid GST registration certificate
+- **T32 / weak**: verdict needs_review, expected no_bid. missed R1 Average annual turnover of at least Rs. 30 Lakhs over 3 years; R2 1 similar order(s) of Rs. 20 Lakhs each in 5 years for government clients; R3 Valid GST registration certificate
+- **T33 / strong**: verdict no_bid, expected bid
+- **T35 / medium**: verdict no_bid, expected bid
+- **T35 / weak**: verdict no_bid, expected bid
+- **T39 / medium**: missed R4 Average annual turnover of at least Rs. 70 Lakhs over 3 years
+- **T39 / strong**: missed R4 Average annual turnover of at least Rs. 70 Lakhs over 3 years
+- **T39 / weak**: missed R4 Average annual turnover of at least Rs. 70 Lakhs over 3 years
 
 ## How to read this
 

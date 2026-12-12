@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report mcp-tender mcp-company web-install web web-docker web-test web-types web-check
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule mcp-tender mcp-company web-install web web-docker web-test web-types web-check
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -85,11 +85,46 @@ eval-dataset:  ## Regenerate the eval tenders (YAML labels + PDFs) from evals/da
 
 EVAL_ARGS = $(if $(fake),--fake) $(if $(limit),--limit $(limit)) $(if $(tenders),--tenders $(tenders)) $(if $(companies),--companies $(companies)) $(if $(run),--run $(run)) $(if $(reset),--reset-db)
 
-eval: docker-check  ## Eval: 30 tenders x 3 companies (real LLM; resumable). fake=1 limit=3 tenders=T05 companies=weak
-	docker compose exec worker python -m evals.run_evals $(EVAL_ARGS)
+# provider= / model= apply to this command only (docker exec -e), so the app keeps its .env model.
+EVAL_ENV = $(if $(provider),-e LLM_PROVIDER=$(provider)) $(if $(model),-e LLM_MODEL=$(model))
+
+eval: docker-check  ## Eval: 40 tenders (30 core + 10 hard) x 3 companies (resumable). fake=1 limit=3 tenders=T05 companies=weak model=...
+	docker compose exec $(EVAL_ENV) worker python -m evals.run_evals $(EVAL_ARGS)
 
 eval-report: docker-check  ## Rewrite the eval report from saved runs: make eval-report [fake=1] [run=<name>]
-	docker compose exec worker python -m evals.run_evals --report-only $(EVAL_ARGS)
+	docker compose exec $(EVAL_ENV) worker python -m evals.run_evals --report-only $(EVAL_ARGS)
+
+# Daily resume of the Gemini evals at 14:00 local (after the free-tier quota
+# resets at midnight Pacific), as a macOS launchd agent. launchd may not read
+# ~/Desktop, so the script is copied out of the repo; see scripts/eval_daily.sh.
+SCHED_LABEL = com.tenderscout.eval-daily
+SCHED_DIR = $(HOME)/Library/Application Support/TenderScout
+SCHED_PLIST = $(HOME)/Library/LaunchAgents/$(SCHED_LABEL).plist
+SCHED_LOG = $(HOME)/Library/Logs/TenderScout/eval-daily.log
+
+eval-schedule:  ## Run the Gemini evals daily at 14:00 (macOS launchd); log in ~/Library/Logs/TenderScout
+	mkdir -p "$(SCHED_DIR)" "$(HOME)/Library/Logs/TenderScout"
+	install -m 755 scripts/eval_daily.sh "$(SCHED_DIR)/eval_daily.sh"
+	printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' \
+	  '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+	  '<plist version="1.0"><dict>' \
+	  '<key>Label</key><string>$(SCHED_LABEL)</string>' \
+	  '<key>ProgramArguments</key><array><string>/bin/bash</string><string>$(SCHED_DIR)/eval_daily.sh</string></array>' \
+	  '<key>StartCalendarInterval</key><dict><key>Hour</key><integer>14</integer><key>Minute</key><integer>0</integer></dict>' \
+	  '<key>StandardOutPath</key><string>$(SCHED_LOG)</string>' \
+	  '<key>StandardErrorPath</key><string>$(SCHED_LOG)</string>' \
+	  '</dict></plist>' > "$(SCHED_PLIST)"
+	plutil -lint "$(SCHED_PLIST)"
+	-launchctl bootout gui/$$(id -u)/$(SCHED_LABEL) 2>/dev/null
+	launchctl bootstrap gui/$$(id -u) "$(SCHED_PLIST)"
+	@echo "Scheduled daily at 14:00. Run now: launchctl kickstart gui/$$(id -u)/$(SCHED_LABEL)"
+	@echo "Log: $(SCHED_LOG)"
+
+eval-unschedule:  ## Stop the daily eval job
+	-launchctl bootout gui/$$(id -u)/$(SCHED_LABEL)
+	@echo "Stopped. To remove it for good, delete:"
+	@echo "  $(SCHED_PLIST)"
+	@echo "  $(SCHED_DIR)/eval_daily.sh"
 
 web-install:  ## Install the web app's packages
 	cd apps/web && $(WEB_PATH) npm ci
