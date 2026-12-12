@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["./vitest.setup.ts"],
     // Dates are formatted in IST explicitly; run in another zone to prove it.
     env: { TZ: "America/New_York" },
   },

@@ -91,6 +91,26 @@ export function recommendationLook(rec: Recommendation | null | undefined): Look
   }
 }
 
+/**
+ * Where a bid analysis stands, for "My bids": the agent's progress first,
+ * then the human decision once one is recorded (the person decides, not the agent).
+ */
+export function analysisStateLook(a: { status: string; decision?: string | null }): Look {
+  if (a.decision === "bid") return { label: "Bidding", tone: "good" };
+  if (a.decision === "no_bid") return { label: "Not bidding", tone: "neutral" };
+  switch (a.status) {
+    case "pending":
+    case "running":
+      return { label: "Analysing…", tone: "accent" };
+    case "awaiting_decision":
+      return { label: "Your decision", tone: "warn" };
+    case "failed":
+      return { label: "Analysis failed", tone: "bad" };
+    default:
+      return { label: "Done", tone: "neutral" };
+  }
+}
+
 const CATEGORY_LABEL: Record<string, string> = {
   financial: "Financial",
   experience: "Experience",

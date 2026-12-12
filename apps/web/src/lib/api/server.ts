@@ -7,6 +7,7 @@
  * the components that call this in <Suspense> so the shell renders at once.
  */
 import createClient from "openapi-fetch";
+import { cache } from "react";
 import type { paths } from "../api-schema";
 import { ApiError, unwrap } from "./errors";
 
@@ -14,22 +15,26 @@ export const api = createClient<paths>({
   baseUrl: process.env.API_URL ?? "http://localhost:8000",
 });
 
-export class NoCompanyError extends Error {
-  constructor() {
-    super("No company profile yet. Run `make seed` for the demo company.");
-    this.name = "NoCompanyError";
-  }
-}
-
 /**
  * Whose data to show. Until Phase 8 adds accounts: COMPANY_ID if set,
  * otherwise the first company (the demo company after `make seed`).
+ *
+ * Returns null when there is no company yet, and pages render <NoCompany />.
+ * (Not a thrown error: production builds replace a Server Component's error
+ * message with a digest, so error.tsx couldn't tell this case from "API down".)
  */
-export async function currentCompanyId(): Promise<string> {
+export const currentCompanyId = cache(async (): Promise<string | null> => {
   if (process.env.COMPANY_ID) return process.env.COMPANY_ID;
   const companies = unwrap(await api.GET("/companies"));
-  if (companies.length === 0) throw new NoCompanyError();
-  return companies[0].id;
-}
+  return companies[0]?.id ?? null;
+});
+
+/**
+ * The company profile. React's cache() dedupes calls within one request, so
+ * the sidebar and the page can both ask for it and the API is called once.
+ */
+export const getCompany = cache(async (id: string) =>
+  unwrap(await api.GET("/companies/{company_id}", { params: { path: { company_id: id } } })),
+);
 
 export { ApiError, unwrap };

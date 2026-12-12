@@ -1,9 +1,10 @@
-import { api, currentCompanyId, unwrap } from "@/lib/api/server";
+import { currentCompanyId, getCompany } from "@/lib/api/server";
 
 /** The company at the bottom of the sidebar. Streams in (it reads the API). */
 export async function CompanyCard() {
   const id = await currentCompanyId();
-  const c = unwrap(await api.GET("/companies/{company_id}", { params: { path: { company_id: id } } }));
+  if (id === null) return null;
+  const c = await getCompany(id);
   const line = [c.sectors[0], c.state].filter(Boolean).join(" · ");
   return (
     <div className="rounded-2xl bg-sunken px-6 py-5">

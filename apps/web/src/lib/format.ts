@@ -68,7 +68,7 @@ export function clockTime(iso: string): string {
   return parts(iso, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
-/** "Thursday, 10 December" */
+/** "Thursday 10 December" */
 export function dayHeading(iso: string): string {
   return parts(iso, { weekday: "long", day: "numeric", month: "long" });
 }
