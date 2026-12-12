@@ -119,7 +119,7 @@ function TenderRow({
         )}
       </Td>
       <Td className="text-right">
-        <AnalyseButton tenderId={t.id} companyId={companyId} analysisId={analysisId} />
+        <AnalyseButton tenderId={t.id} companyId={companyId} analysisId={analysisId} pdfStatus={t.pdf_status} />
       </Td>
     </Tr>
   );

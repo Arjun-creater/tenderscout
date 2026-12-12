@@ -8,7 +8,7 @@ import { Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui";
-import { startAnalysis, uploadTender, waitUntilParsed } from "@/lib/api/actions";
+import { analyseUploaded, uploadTender } from "@/lib/api/actions";
 
 type Step = "idle" | "uploading" | "reading" | "starting";
 
@@ -29,14 +29,13 @@ export function UploadTender({ companyId }: { companyId: string }) {
     setError(null);
     try {
       setStep("uploading");
+      // A file uploaded before (same bytes) comes back as a duplicate, often already parsed.
       const up = await uploadTender(file);
-      // A file uploaded before (same bytes) comes back as duplicate, often already parsed.
-      if (up.parse_status !== "parsed") {
-        setStep("reading");
-        await waitUntilParsed(up.tender_id, up.document_id);
-      }
-      setStep("starting");
-      router.push(`/analyses/${await startAnalysis(up.tender_id, companyId)}`);
+      const id = await analyseUploaded(up, companyId, {
+        onReading: () => setStep("reading"),
+        onStarting: () => setStep("starting"),
+      });
+      router.push(`/analyses/${id}`);
     } catch (e) {
       setError((e as Error).message);
       setStep("idle");

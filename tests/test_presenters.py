@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any
 
-from apps.api.presenters import document_status, eligibility, headline
+from apps.api.presenters import document_status, eligibility, headline, pdf_status
 from db.models.enums import AnalysisStatus, Recommendation
 
 TODAY = date(2026, 12, 12)
@@ -49,6 +49,14 @@ def row(
 
 def risk(severity: str, verified: bool = True) -> dict[str, Any]:
     return {"severity": severity, "citation_verified": verified}
+
+
+def test_pdf_status() -> None:
+    assert pdf_status([]) == "none"  # a listing without its PDF
+    assert pdf_status(["failed", "pending"]) == "processing"
+    assert pdf_status(["failed"]) == "failed"
+    # One readable document is enough (e.g. the main PDF parsed, a corrigendum failed).
+    assert pdf_status(["failed", "parsed"]) == "parsed"
 
 
 def test_eligibility_chip() -> None:

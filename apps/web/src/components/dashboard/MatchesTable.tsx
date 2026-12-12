@@ -69,6 +69,7 @@ function MatchRow({ m, companyId, now }: { m: MatchView; companyId: string; now:
           tenderId={m.tender_id}
           companyId={companyId}
           analysisId={m.eligibility.analysis_id}
+          pdfStatus={m.pdf_status}
         />
       </Td>
     </Tr>

@@ -986,6 +986,11 @@ export interface components {
             notified_at: string | null;
             /** Organization */
             organization: string | null;
+            /**
+             * Pdf Status
+             * @enum {string}
+             */
+            pdf_status: "none" | "processing" | "parsed" | "failed";
             /** Reason */
             reason: string | null;
             source: components["schemas"]["TenderSource"];
@@ -1216,6 +1221,12 @@ export interface components {
             location: string | null;
             /** Organization */
             organization: string | null;
+            /**
+             * Pdf Status
+             * @description none / processing / parsed / failed: a tender is analysable once parsed.
+             * @enum {string}
+             */
+            pdf_status: "none" | "processing" | "parsed" | "failed";
             /** Published At */
             published_at: string | null;
             source: components["schemas"]["TenderSource"];

@@ -11,11 +11,29 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from db.models.enums import AnalysisStatus, Recommendation
+from db.models.enums import AnalysisStatus, ParseStatus, Recommendation
 
 EXPIRING_WITHIN_DAYS = 60  # a certificate this close to expiry needs renewing now
 
 DocStatus = Literal["valid", "expiring", "expired", "no_expiry"]
+
+PdfStatus = Literal["none", "processing", "parsed", "failed"]
+
+
+def pdf_status(parse_statuses: Sequence[ParseStatus | str]) -> PdfStatus:
+    """Whether a tender can be analysed: it needs at least one parsed PDF.
+
+    Listings from portals often come without the PDF (it may sit behind a
+    login), so "none" is common, and the web app offers to attach one.
+    """
+    statuses = {ParseStatus(s) for s in parse_statuses}
+    if ParseStatus.PARSED in statuses:
+        return "parsed"
+    if statuses & {ParseStatus.PENDING, ParseStatus.PROCESSING}:
+        return "processing"
+    if ParseStatus.FAILED in statuses:
+        return "failed"
+    return "none"
 
 
 def document_status(valid_until: date | None, today: date) -> tuple[DocStatus, int | None]:

@@ -19,6 +19,7 @@ function match(over: Partial<MatchView> = {}): MatchView {
     source_ref: "PMRC/2026/CCTV/14",
     location: "Pune, MH",
     tender_status: "open",
+    pdf_status: "parsed",
     value_estimate: "6400000.00",
     bid_deadline: "2026-12-21T09:30:00Z",
     llm_score: 86,
@@ -53,6 +54,13 @@ describe("MatchesTable", () => {
     expect(screen.queryByRole("button", { name: "Analyse" })).toBeNull();
     expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/analyses/a1");
     expect(screen.getByText("Eligible · 2 risks").className).toContain("text-good");
+  });
+
+  it("asks for the PDF when the listing came without one", () => {
+    render(<MatchesTable matches={[match({ pdf_status: "none" })]} companyId="c1" now={NOW} empty="none" />);
+    expect(screen.queryByRole("button", { name: "Analyse" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add PDF" })).toBeTruthy();
+    expect(screen.getByText("No PDF yet")).toBeTruthy();
   });
 
   it("shows the empty message", () => {

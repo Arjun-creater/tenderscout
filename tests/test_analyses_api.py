@@ -22,8 +22,8 @@ from agents.state import HumanInput
 from apps.api.main import create_app
 from core.events import InMemoryEventBus, get_event_bus
 from core.tasks import FakeTaskQueue, get_task_queue
-from db.models import Analysis, AuditLog
-from db.models.enums import AnalysisStatus
+from db.models import Analysis, AuditLog, TenderDocument
+from db.models.enums import AnalysisStatus, ParseStatus
 from db.session import get_sessions
 from mcp_servers.common.deps import ServerDeps
 from mcp_servers.company_mcp.server import create_server as company_server
@@ -120,13 +120,29 @@ async def test_start_unknown_ids_404(
 
 
 async def test_start_tender_without_parsed_document_409(
-    api: AsyncClient, demo: dict[str, uuid.UUID], queue: FakeTaskQueue
+    api: AsyncClient,
+    demo: dict[str, uuid.UUID],
+    queue: FakeTaskQueue,
+    sessions: async_sessionmaker[AsyncSession],
 ) -> None:
-    r = await api.post(
-        "/analyses",
-        json={"tender_id": str(demo["GEM/2026/B/7654399"]), "company_id": str(demo["company"])},
-    )
-    assert r.status_code == 409 and "no parsed document" in r.json()["detail"]
+    """No PDF and a PDF still being read need different actions: the 409 says which."""
+    tender = demo["GEM/2026/B/7654399"]  # a portal listing, fetched without its PDF
+    body = {"tender_id": str(tender), "company_id": str(demo["company"])}
+    r = await api.post("/analyses", json=body)
+    assert r.status_code == 409 and "no PDF yet" in r.json()["detail"]
+
+    async with sessions() as s, s.begin():
+        s.add(
+            TenderDocument(
+                tender_id=tender,
+                filename="t.pdf",
+                file_key="k",
+                sha256="0" * 64,
+                parse_status=ParseStatus.PROCESSING,
+            )
+        )
+    r = await api.post("/analyses", json=body)
+    assert r.status_code == 409 and "still being read" in r.json()["detail"]
     assert queue.analyses == []
 
 

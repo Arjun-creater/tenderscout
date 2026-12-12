@@ -29,12 +29,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.runner import create_analysis
 from agents.state import HumanInput
-from apps.api.presenters import headline
+from apps.api.presenters import headline, pdf_status
 from core.config import get_settings, llm_model
 from core.events import TERMINAL_EVENTS, EventBus, get_event_bus
 from core.tasks import TaskQueue, get_task_queue
 from db.models import Analysis, AuditLog, Company, Tender, TenderDocument
-from db.models.enums import AnalysisStatus, HumanDecision, ParseStatus, Recommendation
+from db.models.enums import AnalysisStatus, HumanDecision, Recommendation
 from db.session import get_sessions
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
@@ -46,6 +46,12 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True)]
 
 # How long one SSE read waits for new events before re-checking the DB status.
 SSE_BLOCK_MS = 10_000
+
+NOT_ANALYSABLE = {
+    "none": "This tender has no PDF yet: attach the tender document to analyse it.",
+    "processing": "The tender's PDF is still being read. Try again in a minute.",
+    "failed": "The tender's PDF couldn't be read: attach a text-based copy.",
+}
 
 SETTLED_EVENT = {
     AnalysisStatus.AWAITING_DECISION: "awaiting_decision",
@@ -128,17 +134,19 @@ async def start_analysis(body: StartAnalysis, sessions: Sessions, queue: Queue) 
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No tender {body.tender_id}.")
         if await s.get(Company, body.company_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No company {body.company_id}.")
-        parsed = await s.scalar(
-            select(TenderDocument.id)
-            .where(TenderDocument.tender_id == body.tender_id)
-            .where(TenderDocument.parse_status == ParseStatus.PARSED)
-            .limit(1)
+        pdf = pdf_status(
+            list(
+                await s.scalars(
+                    select(TenderDocument.parse_status).where(
+                        TenderDocument.tender_id == body.tender_id
+                    )
+                )
+            )
         )
-    if parsed is None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "The tender has no parsed document yet: upload a PDF or wait for ingestion.",
-        )
+    if pdf != "parsed":
+        # The agents read the tender's text, so there must be a parsed PDF.
+        # Each case needs a different action from the person, so say which.
+        raise HTTPException(status.HTTP_409_CONFLICT, NOT_ANALYSABLE[pdf])
     analysis = await create_analysis(
         sessions,
         company_id=body.company_id,

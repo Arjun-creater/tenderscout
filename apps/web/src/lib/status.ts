@@ -111,6 +111,20 @@ export function analysisStateLook(a: { status: string; decision?: string | null 
   }
 }
 
+/** A compliance-checklist item, after a decision to bid. */
+export function checklistLook(status: string): Look {
+  switch (status) {
+    case "ready":
+      return { label: "Ready", tone: "good" };
+    case "action_needed":
+      return { label: "Action needed", tone: "warn" };
+    case "blocker":
+      return { label: "Blocker", tone: "bad" };
+    default:
+      return { label: "Check manually", tone: "neutral" };
+  }
+}
+
 const CATEGORY_LABEL: Record<string, string> = {
   financial: "Financial",
   experience: "Experience",

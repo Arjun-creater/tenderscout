@@ -12,11 +12,12 @@ from pathlib import PurePath
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.api.presenters import PdfStatus, pdf_status
 from core.config import get_settings
 from core.storage import ObjectStore, get_object_store, tender_document_key
 from core.tasks import TaskQueue, get_task_queue
@@ -251,10 +252,31 @@ class TenderView(BaseModel):
     published_at: datetime | None
     bid_deadline: datetime | None
     status: TenderStatus
+    pdf_status: PdfStatus = Field(
+        description="none / processing / parsed / failed: a tender is analysable once parsed."
+    )
     documents: list[TenderDocumentView] = []
 
 
-def _tender_view(t: Tender, docs: list[TenderDocument] | None = None) -> TenderView:
+async def pdf_statuses(
+    session: AsyncSession, tender_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, PdfStatus]:
+    """PDF state of many tenders in one query (for list pages)."""
+    found: dict[uuid.UUID, list[ParseStatus]] = {t: [] for t in tender_ids}
+    if tender_ids:
+        rows = await session.execute(
+            select(TenderDocument.tender_id, TenderDocument.parse_status).where(
+                TenderDocument.tender_id.in_(tender_ids)
+            )
+        )
+        for tender_id, parse in rows:
+            found[tender_id].append(parse)
+    return {t: pdf_status(found[t]) for t in tender_ids}
+
+
+def _tender_view(
+    t: Tender, docs: list[TenderDocument] | None = None, pdf: PdfStatus | None = None
+) -> TenderView:
     return TenderView(
         id=t.id,
         source=t.source,
@@ -269,6 +291,7 @@ def _tender_view(t: Tender, docs: list[TenderDocument] | None = None) -> TenderV
         published_at=t.published_at,
         bid_deadline=t.bid_deadline,
         status=t.status,
+        pdf_status=pdf if pdf is not None else pdf_status([d.parse_status for d in docs or []]),
         documents=[
             TenderDocumentView(
                 id=d.id,
@@ -304,7 +327,9 @@ async def search_tenders(
         escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         stmt = stmt.where(haystack.ilike(f"%{escaped}%", escape="\\"))
     stmt = stmt.order_by(Tender.bid_deadline.asc().nulls_last(), Tender.title).limit(limit)
-    return [_tender_view(t) for t in await session.scalars(stmt)]
+    tenders = list(await session.scalars(stmt))
+    pdfs = await pdf_statuses(session, [t.id for t in tenders])
+    return [_tender_view(t, pdf=pdfs[t.id]) for t in tenders]
 
 
 @router.get("/{tender_id}", response_model=TenderView)

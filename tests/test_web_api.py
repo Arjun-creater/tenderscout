@@ -219,6 +219,7 @@ async def test_dashboard_matches_activity(
     )
     matches = (await api.get(company_url(demo, "/matches"), params={"min_score": 60})).json()
     assert matches and all(m["eligibility"]["status"] == "not_analysed" for m in matches)
+    assert all(m["pdf_status"] in {"none", "processing", "parsed", "failed"} for m in matches)
 
     top = uuid.UUID(matches[0]["tender_id"])
     # An earlier analysis of the same tender: it must not count twice anywhere.
@@ -293,6 +294,9 @@ async def test_tender_search_detail_and_pdf(
 ) -> None:
     found = (await api.get("/tenders", params={"q": "desktop"})).json()
     assert any(t["source_ref"] == "DEMO-DESKTOPS-2026" for t in found)
+    pdfs = {t["source_ref"]: t["pdf_status"] for t in (await api.get("/tenders")).json()}
+    assert pdfs["DEMO-DESKTOPS-2026"] == "parsed"
+    assert pdfs["GEM/2026/B/7654399"] == "none"
     assert (await api.get("/tenders", params={"q": "desktop zzzz"})).json() == []
     # LIKE wildcards are literal characters, not "match anything".
     assert (await api.get("/tenders", params={"q": "%"})).json() == []

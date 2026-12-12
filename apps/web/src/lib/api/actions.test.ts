@@ -3,7 +3,7 @@
 import createClient from "openapi-fetch";
 import { describe, expect, it, vi } from "vitest";
 import type { paths } from "../api-schema";
-import { ActionError, startAnalysis, uploadTender, waitUntilParsed } from "./actions";
+import { ActionError, analyseUploaded, attachTenderPdf, startAnalysis, uploadTender, waitUntilParsed } from "./actions";
 
 /** A typed client whose fetch answers from a list of canned responses, recording the requests. */
 function fakeClient(...responses: Array<[number, unknown]>) {
@@ -33,9 +33,10 @@ describe("startAnalysis", () => {
     expect(await requests[0].json()).toEqual({ tender_id: T, company_id: C });
   });
 
-  it("explains a tender that isn't parsed yet", async () => {
-    const { client } = fakeClient([409, { detail: "The tender has no parsed document yet" }]);
-    await expect(startAnalysis(T, C, client)).rejects.toThrow(/still being read/);
+  it("passes on the API's reason a tender can't be analysed yet", async () => {
+    const reason = "This tender has no PDF yet: attach the tender document to analyse it.";
+    const { client } = fakeClient([409, { detail: reason }]);
+    await expect(startAnalysis(T, C, client)).rejects.toThrow(reason);
   });
 
   it("explains an unreachable API", async () => {
@@ -86,5 +87,34 @@ describe("waitUntilParsed", () => {
     await expect(
       waitUntilParsed(T, D, { client, sleep, intervalMs: 1000, timeoutMs: 2000 }),
     ).rejects.toThrow(/taking a long time/);
+  });
+});
+
+describe("attaching a PDF to a listed tender", () => {
+  it("sends it as the main document, not the API's default (corrigendum)", async () => {
+    const { client, requests } = fakeClient([
+      202,
+      { tender_id: T, document_id: D, parse_status: "pending", duplicate: false },
+    ]);
+    await attachTenderPdf(T, new File(["%PDF-1.7"], "tender.pdf", { type: "application/pdf" }), client);
+    expect(new URL(requests[0].url).pathname).toBe(`/tenders/${T}/documents`);
+    expect((await requests[0].formData()).get("kind")).toBe("main");
+  });
+
+  it("waits for the PDF to be read, then starts the analysis", async () => {
+    const steps: string[] = [];
+    const { client, requests } = fakeClient(
+      [200, { tender_id: T, document_id: D, parse_status: "parsed", filename: "t.pdf" }],
+      [202, { analysis_id: A, status: "pending", events_url: "/x" }],
+    );
+    const id = await analyseUploaded(
+      { tender_id: T, document_id: D, parse_status: "pending" },
+      C,
+      { onReading: () => steps.push("reading"), onStarting: () => steps.push("starting") },
+      client,
+    );
+    expect(id).toBe(A);
+    expect(steps).toEqual(["reading", "starting"]);
+    expect(requests.map((r) => r.method)).toEqual(["GET", "POST"]);
   });
 });

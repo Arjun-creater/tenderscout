@@ -18,7 +18,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.match_cost import saved_fraction
-from apps.api.presenters import Eligibility, eligibility
+from apps.api.presenters import Eligibility, PdfStatus, eligibility
+from apps.api.routes.tenders import pdf_statuses
 from core.tasks import TaskQueue, get_task_queue
 from db.models import Analysis, Company, Match, MatchRun, Tender
 from db.models.enums import TenderSource, TenderStatus
@@ -93,6 +94,7 @@ class MatchView(BaseModel):
     organization: str | None
     location: str | None
     tender_status: TenderStatus
+    pdf_status: PdfStatus
     bid_deadline: datetime | None
     value_estimate: Decimal | None
     embedding_score: float | None
@@ -195,6 +197,7 @@ async def company_matches(
             )
             for a in analyses:
                 latest.setdefault(a.tender_id, a)
+        pdfs = await pdf_statuses(s, [t.id for _, t in pairs])
         return [
             MatchView(
                 tender_id=t.id,
@@ -204,6 +207,7 @@ async def company_matches(
                 organization=t.organization,
                 location=t.location,
                 tender_status=t.status,
+                pdf_status=pdfs[t.id],
                 bid_deadline=t.bid_deadline,
                 value_estimate=t.value_estimate,
                 embedding_score=m.embedding_score,

@@ -1736,6 +1736,16 @@
             ],
             "title": "Organization"
           },
+          "pdf_status": {
+            "enum": [
+              "none",
+              "processing",
+              "parsed",
+              "failed"
+            ],
+            "title": "Pdf Status",
+            "type": "string"
+          },
           "reason": {
             "anyOf": [
               {
@@ -1786,6 +1796,7 @@
           "organization",
           "location",
           "tender_status",
+          "pdf_status",
           "bid_deadline",
           "value_estimate",
           "embedding_score",
@@ -2399,6 +2410,17 @@
             ],
             "title": "Organization"
           },
+          "pdf_status": {
+            "description": "none / processing / parsed / failed: a tender is analysable once parsed.",
+            "enum": [
+              "none",
+              "processing",
+              "parsed",
+              "failed"
+            ],
+            "title": "Pdf Status",
+            "type": "string"
+          },
           "published_at": {
             "anyOf": [
               {
@@ -2461,7 +2483,8 @@
           "emd_amount",
           "published_at",
           "bid_deadline",
-          "status"
+          "status",
+          "pdf_status"
         ],
         "title": "TenderView",
         "type": "object"
