@@ -107,7 +107,7 @@ async def test_start_records_and_queues(
     async with sessions() as s:
         row = await s.get(Analysis, analysis_id)
     assert row is not None and row.status is AnalysisStatus.PENDING
-    assert row.thread_id and row.prompt_version == "bid-v2"
+    assert row.thread_id and row.prompt_version == "bid-v3"
 
 
 @pytest.mark.parametrize("missing", ["tender_id", "company_id"])

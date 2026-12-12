@@ -1,4 +1,7 @@
-"""load_tender and extract_requirements and validate_citations: the serial part."""
+"""The serial part of the bid graph.
+
+load_tender, extract_requirements, validate_citations, reconcile_requirements.
+"""
 
 import logging
 from typing import Any
@@ -9,7 +12,8 @@ from agents.citations import CitationValidator
 from agents.context import BidContext
 from agents.nodes.passages import retrieve_passages
 from agents.prompts import EXTRACT_REQUIREMENTS
-from agents.prompts.extract_requirements_v1 import ExtractedRequirement
+from agents.prompts.extract_requirements_v2 import ExtractedRequirement
+from agents.reconcile import reconcile
 from agents.state import BidState, Requirement
 from db.models.enums import ParseStatus, TenderDocKind
 from mcp_servers.tender_mcp.schemas import ChunkHit
@@ -76,6 +80,7 @@ def _to_requirement(n: int, x: ExtractedRequirement, refs: dict[str, ChunkHit]) 
         government_clients_only=x.government_clients_only,
         similar_work=x.similar_work,
         doc_type=x.doc_type,
+        conflict_label=(x.conflict_group or "").strip() or None,
     )
 
 
@@ -122,3 +127,15 @@ async def validate_citations(state: BidState, runtime: Runtime[BidContext]) -> d
     )
     # Returning the key overwrites it (no reducer on `requirements`).
     return {"requirements": await validator.verify_all(state.get("requirements", []))}
+
+
+async def reconcile_requirements(state: BidState) -> dict[str, Any]:
+    """Apply corrigenda, drop duplicates and link contradictions, in code
+    (agents/reconcile.py). After validate_citations, because a corrigendum
+    whose quote failed verification must not override anything."""
+    reqs = reconcile(state.get("requirements", []))
+    replaced = sum(1 for r in reqs if not r.active)
+    conflicting = sum(1 for r in reqs if r.conflicts_with)
+    if replaced or conflicting:
+        log.info("reconcile: %d replaced, %d in contradictions", replaced, conflicting)
+    return {"requirements": reqs}

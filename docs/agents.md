@@ -8,7 +8,7 @@ recommendation is advice: the graph then **pauses for a person**, who can ask
 questions about the tender and then decides; on "bid" it drafts the documents.
 
 ```
-START → load_tender → extract_requirements → validate_citations
+START → load_tender → extract_requirements → validate_citations → reconcile_requirements
       → ┌ financial_checker   ┐
         │ experience_checker  │  run in parallel
         │ certificate_checker │
@@ -22,8 +22,9 @@ START → load_tender → extract_requirements → validate_citations
 | Node | Reads (via MCP) | LLM? | Writes to state |
 |---|---|---|---|
 | `load_tender` | `get_tender` | no | `tender` (fails if no document is parsed) |
-| `extract_requirements` | `get_tender_chunks` (about 9 focused queries + corrigenda) | yes, `extract_requirements@v1`, high effort | `requirements` |
+| `extract_requirements` | `get_tender_chunks` (about 9 focused queries + corrigenda) | yes, `extract_requirements@v2`, high effort | `requirements` |
 | `validate_citations` | `get_tender_chunks(pages=…)` | no | `requirements` with `citation_verified` |
+| `reconcile_requirements` | none | **no**: rules in `agents/reconcile.py` | `requirements` with `superseded_by` / `conflicts_with` |
 | `financial_checker` | `get_profile` | **no**: numbers are compared in code | `results` |
 | `certificate_checker` | `list_documents(valid_on=deadline)`, `flag_missing_document` | **no** | `results` |
 | `experience_checker` | `get_past_projects` (value/date/client filters) | yes, `experience_similarity@v1`, low effort, only for "is this similar work?" | `results` |
@@ -32,7 +33,7 @@ START → load_tender → extract_requirements → validate_citations
 | `human_decision` | none | no | `interrupt()`; then `pending_question` or `decision` |
 | `qa_node` | `get_tender_chunks` (the question + corrigenda) | yes, `qa@v1`, low effort | `qa` (appended; quotes verified) |
 | `compliance_checklist` | none | **no** | `checklist` |
-| `draft_documents` | `get_profile`, `get_tender_chunks` | yes, `draft_documents@v1` | `drafts` (facts checked in code) |
+| `draft_documents` | `get_profile`, `get_tender_chunks` | yes, `draft_documents@v2` | `drafts` (facts and compliance claims checked in code) |
 
 ## LangGraph concepts used
 
@@ -44,7 +45,7 @@ START → load_tender → extract_requirements → validate_citations
   `InvalidUpdateError`.
 - **Supersteps: fan-out and fan-in** (`agents/bid_graph.py`). Nodes whose
   inputs are ready run together in one step, concurrently.
-  `validate_citations` has edges to four nodes, so they run at once.
+  `reconcile_requirements` has edges to four nodes, so they run at once.
   `add_edge([four nodes], "aggregator")` waits for all four, so the
   aggregator runs once, with everything merged.
 - **Runtime context** (`agents/context.py`). Clients (LLM, MCP tools, the
@@ -103,7 +104,7 @@ START → load_tender → extract_requirements → validate_citations
 - **Audit.** MCP calls are logged by the servers, using `_meta`
   {analysis_id, run_id, node}. LLM calls are logged by `BidContext.ask`:
   prompt version, model, tokens, cost and latency, with input sizes but not
-  the text. `analyses` stores `model_name`, `prompt_version` (`bid-v1`) and
+  the text. `analyses` stores `model_name`, `prompt_version` (`bid-v3` now) and
   `thread_id`.
 - **Prompt versioning** (`agents/prompts/`). One file per version, e.g.
   `extract_requirements_v1.py` holding the prompt *and* its output schema.
@@ -135,6 +136,52 @@ implementation. Nodes, prompts and tests don't change with the provider.
 
 Company financials never reach the LLM with either provider (they are
 compared in code); only past-project titles go to the similarity prompt.
+
+## Phase 5.1: contradictory tenders and overclaiming drafts
+
+The Phase 5 real run found two faults. Both are now fixed in code, with the
+prompts improved as well, so a model that ignores its instructions is still
+caught.
+
+**1. The tender contradicts itself.** An annexure asked for "3 orders of ₹40
+lakh"; Section 2.2 asked for 2 of ₹20 lakh. The model noticed, but only in
+free text, so scoring returned **no_bid**. The model also kept a ₹2 crore
+turnover rule that a corrigendum had lowered to ₹40 lakh, and listed ISO
+twice. The new `reconcile_requirements` node (`agents/reconcile.py`) gives
+each requirement a *criterion key*: turnover, net worth, experience, or a
+certificate type. Then, among requirements with the same key:
+- **Corrigendum wins:** the originals get `superseded_by`. They are not
+  checked, scored or put on the checklist, but stay visible. A corrigendum
+  whose quote failed verification overrides nothing.
+- **Duplicates:** the stricter copy is kept (mandatory, then verified).
+- **Contradiction:** different values on **different pages or documents**
+  with no corrigendum set `conflicts_with`. The same page is left alone,
+  because "3 orders of 40%, or 2 of 50%, or 1 of 80%" is a list of
+  alternatives, not a contradiction.
+- **The model's labels:** `extract_requirements@v2` adds a `conflict_group`
+  label, which is added on top. A clash is caught if the rules *or* the
+  model see it.
+
+Scoring: a contradiction gives **no_bid only if the company fails every
+version**. If it fails only some, the result is **needs_review**, with one
+reason naming both pages and suggesting a pre-bid query. The checklist shows
+one "check manually" item per contradiction.
+
+**2. A draft claimed full compliance.** The cover letter said "we meet the
+eligible criteria" with two blockers open. `draft_documents@v2` is given the
+list of unmet requirements, is told not to make general claims while any
+exist, and must start each compliance-table row with the requirement id.
+Code then checks each draft (`bid_docs.compliance_issues`):
+- a general claim ("meet / fulfil / comply with ... eligibility criteria",
+  unless negated) while any requirement is not met;
+- a row `| R3 | ... Complies |` whose check result isn't `met`.
+
+Problems go in `DraftDocument.compliance_issues`, next to
+`unsupported_facts`, for the person to fix before signing.
+
+**Live re-run (Gemini):** R2 and R3 were linked as a contradiction, and the
+result was needs_review instead of no_bid. Turnover and ISO each appeared
+once.
 
 ## Phase 5: the human decision
 

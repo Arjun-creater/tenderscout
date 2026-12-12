@@ -50,8 +50,13 @@ def _print(out: AnalysisOutcome) -> None:
     for req in out.state.get("requirements", []):
         res = results.get(req.id)
         mark = "✓" if req.citation_verified else "✗ UNVERIFIED"
+        if not req.active:
+            print(f"{req.id} [replaced] {req.text}\n     → {req.superseded_reason}")
+            continue
         print(f"{req.id} [{res.status if res else '-'}] {req.text}")
         print(f"     p.{req.source_page} {mark}: “{req.source_quote[:110]}”")
+        if req.conflicts_with:
+            print(f"     ⚠ contradicts {', '.join(req.conflicts_with)}")
         if res:
             print(f"     → {res.reason}")
     for k in out.state.get("risks", []):

@@ -13,7 +13,7 @@ from agents.bid_graph import PARALLEL_BRANCHES, build_bid_graph
 from agents.checkpoint import make_serializer
 from agents.nodes.load import AnalysisError
 from agents.prompts import PROMPT_SET
-from agents.prompts.extract_requirements_v1 import ExtractionOutput
+from agents.prompts.extract_requirements_v2 import ExtractionOutput
 from agents.runner import AnalysisOutcome, run_bid_analysis
 from agents.state import CheckStatus, RequirementCategory
 from core.llm import LLMRefusalError
@@ -58,8 +58,9 @@ async def run(
 def test_graph_shape() -> None:
     graph = build_bid_graph().get_graph()
     edges = {(e.source, e.target) for e in graph.edges}
+    assert ("validate_citations", "reconcile_requirements") in edges
     for branch in PARALLEL_BRANCHES:
-        assert ("validate_citations", branch) in edges
+        assert ("reconcile_requirements", branch) in edges
         assert (branch, "aggregator") in edges
     assert ("__start__", "load_tender") in edges
     assert ("aggregator", "human_decision") in edges
@@ -161,7 +162,7 @@ async def test_run_is_saved_with_model_prompt_and_audit(
     # LLM calls, audited by BidContext.ask, with model, tokens and cost
     llm_rows = [a for a in audit if a.tool.startswith("llm.")]
     assert {a.tool for a in llm_rows} == {
-        "llm.extract_requirements@v1",
+        "llm.extract_requirements@v2",
         "llm.experience_similarity@v1",
         "llm.risk_analysis@v1",
     }
@@ -230,6 +231,36 @@ async def test_verified_unmet_mandatory_requirement_means_no_bid(
     assert out.state["results"][0].status is CheckStatus.NOT_MET
     assert out.assessment.recommendation is Recommendation.NO_BID
     assert "below" in out.assessment.reasons[0]
+
+
+async def test_turnover_replaced_by_the_corrigendum_is_not_a_blocker(
+    demo: dict[str, uuid.UUID], mcp_deps: ServerDeps, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    # The Phase 5 real run: the model kept the annexure's ₹2 crore next to the
+    # corrigendum's ₹40 lakh, and the checklist showed both. Code now drops it.
+    def extraction(variables: Any) -> ExtractionOutput:
+        out = desktops_extraction(variables)
+        out.requirements.append(
+            requirement(
+                variables["passages"],
+                Q_TURNOVER_ANNEXURE,
+                RequirementCategory.FINANCIAL,
+                "Average annual turnover of Rs. 2 crore over 3 FY.",
+                min_turnover_inr=20_000_000,
+                turnover_years=3,
+            )
+        )
+        return out
+
+    out = await run(demo, mcp_deps, sessions, demo_llm(extract_requirements=extraction))
+
+    reqs = {r.id: r for r in out.state["requirements"]}
+    assert reqs["R1"].from_corrigendum and reqs["R1"].active
+    assert reqs["R7"].superseded_by == "R1"
+    assert "R7" not in {r.requirement_id for r in out.state["results"]}  # never checked
+    assert out.assessment.superseded == ["R7"]
+    assert out.assessment.recommendation is Recommendation.NEEDS_REVIEW  # as without R7
+    assert not any("below" in r for r in out.assessment.reasons)
 
 
 async def test_failed_branch_degrades_to_unclear_not_crash(

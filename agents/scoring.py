@@ -10,17 +10,24 @@ Score (0-100) = weighted share of requirements satisfied:
 
 Recommendation:
   no_bid        a mandatory requirement is not_met AND its citation verified
-                (a not_met on an unverified quote might be a misread clause)
+                (a not_met on an unverified quote might be a misread clause).
+                If the tender contradicts itself on that criterion
+                (agents/reconcile.py), only when EVERY version is not_met
   needs_review  any mandatory requirement unclear / missing_doc, any
                 unverified citation, any high-severity risk, any node error,
-                or no requirements found at all
+                no requirements found at all, or a contradiction where the
+                company meets one version and fails another (the buyer
+                must say which applies: a pre-bid query)
   bid           otherwise
+Requirements replaced by a corrigendum or duplicated (superseded_by set) are
+left out entirely: not checked, not scored.
 The score informs; it never decides. A person always makes the final call.
 """
 
 from collections import Counter
 from decimal import Decimal
 
+from agents.reconcile import conflict_groups
 from agents.state import (
     Assessment,
     CheckResult,
@@ -30,6 +37,7 @@ from agents.state import (
     RequirementCategory,
     Risk,
     Severity,
+    active_requirements,
 )
 from core.llm import Usage
 from db.models.enums import Recommendation
@@ -56,7 +64,7 @@ def manual_results(
     exactly one result and nothing silently counts as met."""
     covered = {r.requirement_id for r in results}
     out = []
-    for req in requirements:
+    for req in active_requirements(requirements):
         if req.id in covered:
             continue
         reason = (
@@ -75,8 +83,24 @@ def assess(
     usage: list[Usage],
     errors: list[str],
 ) -> Assessment:
+    superseded = [r.id for r in requirements if not r.active]
+    conflicts = conflict_groups(requirements)
+    requirements = active_requirements(requirements)
     by_req = {r.requirement_id: r for r in results}
     reqs = {r.id: r for r in requirements}
+    # A requirement in a contradiction where the company fails some versions
+    # but not all: its not_met is a question for the buyer, not a blocker.
+    disputed: set[str] = set()
+    for group in conflicts:
+        failed = [
+            i
+            for i in group
+            if (res := by_req.get(i)) is not None
+            and res.status is CheckStatus.NOT_MET
+            and reqs[i].citation_verified
+        ]
+        if failed and len(failed) < len(group):
+            disputed.update(failed)
 
     total_w = sum(WEIGHT[r.mandatory] for r in requirements)
     got_w = sum(
@@ -92,6 +116,8 @@ def assess(
             continue
         label = f"{req.id} ({req.text})"
         if res.status is CheckStatus.NOT_MET:
+            if req.id in disputed:
+                continue  # one review reason per contradiction, below
             if req.citation_verified:
                 blocking.append(f"Not met: {label}. {res.reason}")
             else:
@@ -100,6 +126,10 @@ def assess(
             review.append(f"Document missing: {label}. {res.reason}")
         elif res.status is CheckStatus.UNCLEAR:
             review.append(f"Needs a person: {label}. {res.reason}")
+
+    for group in conflicts:
+        if disputed.intersection(group):
+            review.append(contradiction_reason(group, reqs, by_req))
 
     unverified = [r.id for r in requirements if r.citation_verified is False]
     unverified += [k.id for k in risks if k.citation_verified is False]
@@ -147,4 +177,20 @@ def assess(
         high_risks=high,
         llm_cost_usd=float(cost),
         summary=summary,
+        conflicts=conflicts,
+        superseded=superseded,
+    )
+
+
+def contradiction_reason(
+    group: list[str], reqs: dict[str, Requirement], by_req: dict[str, CheckResult]
+) -> str:
+    parts = []
+    for i in group:
+        r = reqs[i]
+        res = by_req.get(i)
+        parts.append(f"{i} (p. {r.source_page}): {r.text} [{res.status if res else 'unchecked'}]")
+    return (
+        "The tender states this requirement differently, and the company fails "
+        "only some versions: " + "; ".join(parts) + ". Ask the buyer which applies (pre-bid query)."
     )

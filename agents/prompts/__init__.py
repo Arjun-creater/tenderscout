@@ -12,32 +12,37 @@ prompt's text or schema changes without a new version. Update it with
 
 from agents.prompts import (
     draft_documents_v1,
+    draft_documents_v2,
     experience_similarity_v1,
     extract_requirements_v1,
+    extract_requirements_v2,
     match_rerank_v1,
     qa_v1,
     risk_analysis_v1,
 )
 from agents.prompts.base import VersionedPrompt
 
-PROMPT_SET = "bid-v2"  # v2: adds qa@v1 and draft_documents@v1
+PROMPT_SET = "bid-v3"  # v3: extract_requirements@v2, draft_documents@v2 (Phase 5.1)
+# v2: added qa@v1 and draft_documents@v1
 # The matching graph's prompts, stored in match_runs.prompt_version and matches.
 MATCH_PROMPT_SET = "match-v1"
 
-EXTRACT_REQUIREMENTS = extract_requirements_v1.PROMPT
+EXTRACT_REQUIREMENTS = extract_requirements_v2.PROMPT
 EXPERIENCE_SIMILARITY = experience_similarity_v1.PROMPT
 RISK_ANALYSIS = risk_analysis_v1.PROMPT
 QA = qa_v1.PROMPT
-DRAFT_DOCUMENTS = draft_documents_v1.PROMPT
+DRAFT_DOCUMENTS = draft_documents_v2.PROMPT
 MATCH_RERANK = match_rerank_v1.PROMPT
 
 # Every version ever shipped, current or not: the lock covers all of them.
 ALL_PROMPTS: list[VersionedPrompt] = [  # type: ignore[type-arg]
     extract_requirements_v1.PROMPT,
+    extract_requirements_v2.PROMPT,
     experience_similarity_v1.PROMPT,
     risk_analysis_v1.PROMPT,
     qa_v1.PROMPT,
     draft_documents_v1.PROMPT,
+    draft_documents_v2.PROMPT,
     match_rerank_v1.PROMPT,
 ]
 

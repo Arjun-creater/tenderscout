@@ -146,11 +146,14 @@ async def advance(
         if row is None:
             raise LookupError(f"analysis {analysis_id} not found")
         thread_id = row.thread_id or str(analysis_id)
+        # Plain uuid.UUID: asyncpg returns its own UUID subclass, which the
+        # strict checkpoint serializer (agents/checkpoint.py) refuses to load
+        # back, so a resumed run would lose its ids.
         initial: BidState = {
-            "analysis_id": analysis_id,
+            "analysis_id": uuid.UUID(str(analysis_id)),
             "run_id": thread_id,
-            "company_id": row.company_id,
-            "tender_id": row.tender_id,
+            "company_id": uuid.UUID(str(row.company_id)),
+            "tender_id": uuid.UUID(str(row.tender_id)),
         }
 
     graph = build_bid_graph(deps.checkpointer)

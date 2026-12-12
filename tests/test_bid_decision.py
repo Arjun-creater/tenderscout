@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.bid_graph import build_bid_graph
 from agents.checkpoint import make_serializer, postgres_checkpointer
+from agents.prompts.draft_documents_v1 import Draft, DraftOutput
 from agents.runner import (
     AgentDeps,
     AnalysisOutcome,
@@ -117,6 +118,8 @@ async def test_run_pauses_for_a_person_and_streams_progress(harness: Harness) ->
     assert (await harness.row()).status is AnalysisStatus.AWAITING_DECISION
     names = harness.event_names()
     assert names[0] == "status" and names[-1] == "awaiting_decision"
+    # Plain UUIDs, not asyncpg's subclass: the strict serializer only loads these.
+    assert all(type(out.state[k]) is uuid.UUID for k in ("analysis_id", "company_id", "tender_id"))
     nodes = [e.data["node"] for e in harness.events.all(out.analysis_id) if e.event == "node"]
     assert nodes[:3] == ["load_tender", "extract_requirements", "validate_citations"]
     assert nodes[-1] == "aggregator"
@@ -178,6 +181,7 @@ async def test_several_questions_then_bid(harness: Harness) -> None:
     assert DEMO_GSTIN in cover.body
     assert cover.placeholders == ["[FILL: authorised signatory name]", "[FILL: date]"]
     assert cover.unsupported_facts == []  # the GSTIN matches the profile
+    assert all(d.compliance_issues == [] for d in drafts.values())  # no blanket claims
 
     checklist = out.state["checklist"]
     assert [i.id for i in checklist] == [f"L{n}" for n in range(1, len(checklist) + 1)]
@@ -197,6 +201,35 @@ async def test_several_questions_then_bid(harness: Harness) -> None:
     assert row.decision_note == "Go" and row.decided_at is not None
     assert len(row.drafts) == 3 and len(row.checklist) == len(checklist) and len(row.qa) == 2
     assert harness.event_names()[-1] == "completed"
+
+
+async def test_overclaiming_draft_is_flagged(harness: Harness) -> None:
+    # The Phase 5 real run: "we meet the eligible criteria" with blockers open.
+    seen: dict[str, str] = {}
+
+    def overclaim(variables: Mapping[str, str]) -> DraftOutput:
+        seen.update(variables)
+        return DraftOutput(
+            documents=[
+                Draft(
+                    kind="cover_letter",
+                    title="Covering letter",
+                    body="We confirm that we meet the eligible criteria. [FILL: signatory]",
+                )
+            ]
+        )
+
+    harness.with_llm(demo_llm(draft_documents=overclaim))
+    await harness.start()
+    out = await harness.send(HumanInput(action="bid", by="Asha"))
+
+    # The drafter was told what isn't met (the expired ISO certificate, at least).
+    assert "Valid ISO 9001 certificate" in seen["not_met"]
+    (cover,) = out.state["drafts"]
+    (issue,) = cover.compliance_issues
+    assert "meet the eligible criteria" in issue
+    row = await harness.row()
+    assert row.drafts[0]["compliance_issues"] == [issue]
 
 
 async def test_no_bid_ends_without_drafting(harness: Harness) -> None:
@@ -226,7 +259,7 @@ async def test_every_new_tool_call_is_audited(harness: Harness) -> None:
     assert {
         "company-mcp.get_profile",
         "tender-mcp.get_tender_chunks",
-        "llm.draft_documents@v1",
+        "llm.draft_documents@v2",
     } <= by_node["draft_documents"]
     assert {a.run_id for a in audit} == {out.run_id}
 
@@ -276,7 +309,7 @@ async def test_crashed_run_continues_from_its_checkpoint(harness: Harness) -> No
     llm = harness.deps.llm
     # Only the unfinished work ran again: no re-extraction, no repeat checks.
     assert isinstance(llm, FakeLLM)
-    assert [c.prompt.ref for c in llm.calls] == ["draft_documents@v1"]
+    assert [c.prompt.ref for c in llm.calls] == ["draft_documents@v2"]
 
 
 # --- Postgres checkpointer -----------------------------------------------------------
@@ -333,4 +366,4 @@ async def test_paused_run_resumes_from_postgres_in_a_new_process(
     assert done.state["qa"][0].found and len(done.state["drafts"]) == 3
     llm = day2.deps.llm
     assert isinstance(llm, FakeLLM)
-    assert "extract_requirements@v1" not in [c.prompt.ref for c in llm.calls]  # nothing redone
+    assert "extract_requirements@v2" not in [c.prompt.ref for c in llm.calls]  # nothing redone

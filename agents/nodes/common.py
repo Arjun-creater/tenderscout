@@ -30,7 +30,9 @@ def inr(amount: Decimal | int | float) -> str:
 
 
 def requirements_of(state: BidState, *categories: str) -> list[Requirement]:
-    return [r for r in state.get("requirements", []) if r.category in categories]
+    """Requirements a checker must check: the category's, minus any replaced by a
+    corrigendum or duplicated (agents/reconcile.py)."""
+    return [r for r in state.get("requirements", []) if r.category in categories and r.active]
 
 
 def failed_check(reqs: list[Requirement], checker: Checker, exc: Exception) -> list[CheckResult]:

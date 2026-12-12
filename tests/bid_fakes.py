@@ -14,7 +14,7 @@ from typing import Any
 from agents.citations import normalize, page_slice
 from agents.prompts.draft_documents_v1 import Draft, DraftOutput
 from agents.prompts.experience_similarity_v1 import ProjectJudgement, SimilarityOutput
-from agents.prompts.extract_requirements_v1 import ExtractedRequirement, ExtractionOutput
+from agents.prompts.extract_requirements_v2 import ExtractedRequirement, ExtractionOutput
 from agents.prompts.qa_v1 import AnswerCitation, QAOutput
 from agents.prompts.risk_analysis_v1 import ExtractedRisk, RiskOutput
 from agents.state import RequirementCategory, Severity
@@ -56,6 +56,7 @@ def requirement(
         "doc_type": None,
         "mandatory": True,
         "from_corrigendum": False,
+        "conflict_group": None,
     }
     fields.update(params)
     return ExtractedRequirement(

@@ -82,6 +82,30 @@ class Requirement(Cited):
     government_clients_only: bool = False
     similar_work: str | None = None
     doc_type: CompanyDocType | None = None
+    # Set by reconcile_requirements (agents/reconcile.py), after the citation
+    # check. All default to "nothing found", so older checkpoints still load.
+    conflict_label: str | None = Field(
+        default=None, description="The model's label for a clash it saw (extraction v2)."
+    )
+    superseded_by: str | None = Field(
+        default=None,
+        description="Id of the requirement that replaces this one (a corrigendum's "
+        "amendment, or the first copy of a duplicate). Not checked or scored.",
+    )
+    superseded_reason: str | None = None
+    conflicts_with: list[str] = Field(
+        default_factory=list,
+        description="Ids of requirements that state the same criterion differently, "
+        "with no corrigendum to settle it.",
+    )
+
+    @property
+    def active(self) -> bool:
+        return self.superseded_by is None
+
+
+def active_requirements(requirements: list[Requirement]) -> list[Requirement]:
+    return [r for r in requirements if r.active]
 
 
 class Evidence(BaseModel):
@@ -146,6 +170,13 @@ class Assessment(BaseModel):
     high_risks: list[str]
     llm_cost_usd: float
     summary: str
+    # Phase 5.1. Defaults keep older stored assessments loadable.
+    conflicts: list[list[str]] = Field(
+        default_factory=list, description="Groups of requirement ids that contradict each other."
+    )
+    superseded: list[str] = Field(
+        default_factory=list, description="Requirement ids replaced by another; not scored."
+    )
 
 
 # --- Phase 5: the human decision and what follows it ------------------------------
@@ -220,6 +251,10 @@ class DraftDocument(BaseModel):
     unsupported_facts: list[str] = Field(
         description="Identifiers or amounts in the draft that match neither the company "
         "profile nor the tender: check them before use."
+    )
+    compliance_issues: list[str] = Field(
+        default_factory=list,
+        description="Claims of compliance the check results don't support: fix before signing.",
     )
 
 

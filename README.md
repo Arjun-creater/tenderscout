@@ -165,6 +165,18 @@ Full notes, with measured numbers, are in [docs/matching.md](docs/matching.md). 
   08:00. A failed send is retried without paying for the LLM again, and
   `notified_at` is set only after a channel delivers.
 
+### Contradictions and overclaiming drafts (Phase 5.1)
+
+Notes in [docs/agents.md](docs/agents.md#phase-51-contradictory-tenders-and-overclaiming-drafts).
+- **Code reconciles what the LLM extracted.** A corrigendum replaces the
+  originals it amends; duplicates are merged. Two pages stating the same
+  criterion differently are linked as a contradiction. The tender then
+  gets **no_bid only if the company fails every version**; otherwise it is
+  needs_review, with a suggested pre-bid query.
+- **Drafts can't overclaim unnoticed.** A general "we meet all criteria"
+  while something is unmet, or a "Complies" row that contradicts its check
+  result, is flagged on the draft.
+
 ### Human decision, Q&A and the API (Phase 5)
 
 Full notes in [docs/agents.md](docs/agents.md#phase-5-the-human-decision). In short:
