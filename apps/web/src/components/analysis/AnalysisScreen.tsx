@@ -24,7 +24,7 @@ export function AnalysisScreen({
   actor: string;
   companyId: string;
 }) {
-  const { analysis: a, setAnalysis, seen, connection } = useLiveAnalysis(initial);
+  const { analysis: a, setAnalysis, seen, started, connection } = useLiveAnalysis(initial);
   const askBox = useRef<HTMLTextAreaElement>(null);
   const p = phaseOf(a);
   const r = results(a);
@@ -50,7 +50,7 @@ export function AnalysisScreen({
         <BidOutputs tenderId={a.tender_id} documentId={mainDocumentId} checklist={r.checklist} drafts={r.drafts} />
       </div>
       <div className="space-y-6">
-        <AgentSteps steps={steps(a, seen)} connection={connection} />
+        <AgentSteps steps={steps(a, seen, started)} connection={connection} />
         <RiskFlags tenderId={a.tender_id} risks={r.risks} />
         <QAPanel
           ref={askBox}

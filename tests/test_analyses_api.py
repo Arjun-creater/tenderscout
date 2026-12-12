@@ -22,8 +22,8 @@ from agents.state import HumanInput
 from apps.api.main import create_app
 from core.events import InMemoryEventBus, get_event_bus
 from core.tasks import FakeTaskQueue, get_task_queue
-from db.models import Analysis, AuditLog, TenderDocument
-from db.models.enums import AnalysisStatus, ParseStatus
+from db.models import Analysis, AuditLog, Tender, TenderDocument
+from db.models.enums import AnalysisStatus, ParseStatus, TenderSource
 from db.session import get_sessions
 from mcp_servers.common.deps import ServerDeps
 from mcp_servers.company_mcp.server import create_server as company_server
@@ -129,7 +129,7 @@ async def test_start_tender_without_parsed_document_409(
     tender = demo["GEM/2026/B/7654399"]  # a portal listing, fetched without its PDF
     body = {"tender_id": str(tender), "company_id": str(demo["company"])}
     r = await api.post("/analyses", json=body)
-    assert r.status_code == 409 and "no PDF yet" in r.json()["detail"]
+    assert r.status_code == 409 and "has no PDF" in r.json()["detail"]
 
     async with sessions() as s, s.begin():
         s.add(
@@ -144,6 +144,26 @@ async def test_start_tender_without_parsed_document_409(
     r = await api.post("/analyses", json=body)
     assert r.status_code == 409 and "still being read" in r.json()["detail"]
     assert queue.analyses == []
+
+
+async def test_start_tender_with_a_public_pdf_link_202(
+    api: AsyncClient,
+    demo: dict[str, uuid.UUID],
+    queue: FakeTaskQueue,
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """GeM serves bid documents publicly: the worker downloads the PDF first."""
+    tid = uuid.uuid4()
+    async with sessions() as s, s.begin():
+        s.add(
+            Tender(
+                id=tid, source=TenderSource.GEM, source_ref="GEM/2026/B/1", title="t",
+                source_url="https://bidplus.gem.gov.in/showbidDocument/1",
+            )
+        )  # fmt: skip
+    body = {"tender_id": str(tid), "company_id": str(demo["company"])}
+    r = await api.post("/analyses", json=body)
+    assert r.status_code == 202 and len(queue.analyses) == 1
 
 
 # --- questions and decision ----------------------------------------------------------

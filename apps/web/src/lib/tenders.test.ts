@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  attachHint,
   filterMatches,
   groupByDay,
   isClosingSoon,
@@ -86,4 +87,12 @@ describe("display helpers", () => {
       ["Friday 11 December", 1],
     ]);
   });
+});
+
+it("says why a PDF must be attached", () => {
+  expect(attachHint("cppp", "none")).toBe("CPPP needs a CAPTCHA to download");
+  expect(attachHint("state", "none")).toBe("State portal needs a CAPTCHA to download");
+  expect(attachHint("gem", "none")).toBe("No document link on GeM");
+  expect(attachHint("manual", "none")).toBe("No PDF yet");
+  expect(attachHint("gem", "failed")).toMatch(/unreadable/);
 });

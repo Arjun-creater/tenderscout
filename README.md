@@ -148,6 +148,15 @@ the page. The fetcher makes the same two requests a browser makes. Bid PDFs
 are public at `/showbidDocument/<id>`. Review GeM's terms of use before
 running it on a schedule.
 
+**PDFs on demand.** A daily fetch downloads at most 20 PDFs (a GeM listing
+has thousands of bids). Every other tender records where its PDF lives, and
+the API reports it as `pdf_status: "available"`. When someone analyses one,
+the worker downloads and reads the PDF as the first step of the analysis
+(`ingestion/on_demand.py`), shown live as "Download and read the tender PDF".
+Only portals whose fetcher sets `public_documents = True` are downloaded from;
+for portals behind a CAPTCHA (CPPP, state NIC portals) the person attaches
+the PDF they downloaded, and nothing tries to get past the CAPTCHA.
+
 `tests/fixtures/gem_all_bids.json` is **reconstructed, not recorded**. To
 verify the field mapping, save a real response from your browser (DevTools →
 Network → `all-bids-data` → Save response) over that file and run

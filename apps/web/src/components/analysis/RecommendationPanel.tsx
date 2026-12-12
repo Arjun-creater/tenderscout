@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Button, Card, Chip, ScoreRing } from "@/components/ui";
 import type { MissingDocument, Phase } from "@/lib/analysis";
 import { startAnalysis, submitDecision } from "@/lib/api/actions";
+import { ATTACH_LABEL, useAttachAndAnalyse } from "@/components/tenders/useAttachAndAnalyse";
 import type { AnalysisView } from "@/lib/api/types";
 import { longDate } from "@/lib/format";
 import { docTypeLabel, recommendationLook } from "@/lib/status";
@@ -106,7 +107,6 @@ function Actions({
   onAccepted: (d: Choice) => void;
   onAsk: () => void;
 }) {
-  const router = useRouter();
   const [choice, setChoice] = useState<Choice | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -137,20 +137,7 @@ function Actions({
   }
 
   if (phase === "failed") {
-    return (
-      <div>
-        <p className="text-white/85">{a.error ?? "Something went wrong."}</p>
-        <Button
-          variant="inverse"
-          className="mt-4"
-          disabled={busy}
-          onClick={() => run(async () => router.push(`/analyses/${await startAnalysis(a.tender_id, companyId)}`))}
-        >
-          {busy ? "Starting…" : "Run the analysis again"}
-        </Button>
-        {error && <p role="alert" className="mt-3 text-bad-soft">{error}</p>}
-      </div>
-    );
+    return <Failed a={a} companyId={companyId} />;
   }
 
   if (phase !== "deciding") {
@@ -216,6 +203,46 @@ function Actions({
           Ask a question
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** A failed run: try again, or attach the tender PDF if that was the problem. */
+function Failed({ a, companyId }: { a: AnalysisView; companyId: string }) {
+  const router = useRouter();
+  const attach = useAttachAndAnalyse(a.tender_id, companyId);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const attaching = attach.step !== "idle";
+
+  async function again() {
+    setBusy(true);
+    setError(null);
+    try {
+      router.push(`/analyses/${await startAnalysis(a.tender_id, companyId)}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <p className="text-white/85">{a.error ?? "Something went wrong."}</p>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <input {...attach.inputProps} />
+        <Button variant="inverse" disabled={busy || attaching} onClick={again}>
+          {busy ? "Starting…" : "Run the analysis again"}
+        </Button>
+        <Button variant="inverse-outline" disabled={busy || attaching} onClick={attach.pick}>
+          {attaching ? ATTACH_LABEL[attach.step as keyof typeof ATTACH_LABEL] : "Attach the tender PDF"}
+        </Button>
+      </div>
+      {(error ?? attach.error) && (
+        <p role="alert" className="mt-3 text-bad-soft">
+          {error ?? attach.error}
+        </p>
+      )}
     </div>
   );
 }

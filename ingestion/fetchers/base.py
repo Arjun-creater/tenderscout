@@ -36,6 +36,10 @@ class TenderListing(BaseModel):
 
 class TenderFetcher(ABC):
     source: ClassVar[TenderSource]
+    # True only if the portal serves bid documents to anyone, with no login or
+    # CAPTCHA. Then TenderScout downloads a tender's PDF itself when it's
+    # analysed; otherwise the person attaches the PDF they downloaded.
+    public_documents: ClassVar[bool] = False
 
     def __init__(self, http: PoliteHttpClient) -> None:
         self.http = http
@@ -61,3 +65,18 @@ def get_fetcher_class(source: str) -> type[TenderFetcher]:
         return FETCHERS[source]
     except KeyError:
         raise ValueError(f"no fetcher for {source!r}; have {sorted(FETCHERS)}") from None
+
+
+def public_document_url(source: str, source_url: str | None) -> str | None:
+    """Where TenderScout may download this tender's PDF itself, or None.
+
+    Fetchers store the document link as the tender's source_url (GeM:
+    /showbidDocument/<id>). Manual uploads and unknown portals have none.
+    """
+    if not source_url:
+        return None
+    try:
+        fetcher = get_fetcher_class(source)
+    except ValueError:
+        return None
+    return source_url if fetcher.public_documents else None

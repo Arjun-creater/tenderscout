@@ -98,3 +98,17 @@ export function groupByDay<T>(items: T[], at: (item: T) => string): Array<{ day:
   }
   return groups;
 }
+
+/**
+ * Under "Attach PDF": why the person has to attach it. Only tenders we can't
+ * fetch ourselves get the button; GeM documents are public and are
+ * downloaded when the tender is analysed.
+ */
+export function attachHint(source: string, pdfStatus: string): string {
+  if (pdfStatus === "failed") return "PDF unreadable: attach a text-based copy";
+  if (source === "cppp" || source === "state") {
+    return `${sourceLabel(source)} needs a CAPTCHA to download`;
+  }
+  if (source === "gem") return "No document link on GeM";
+  return "No PDF yet";
+}

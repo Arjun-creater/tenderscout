@@ -150,14 +150,30 @@ const ANALYSIS_STEPS: Array<Omit<Step, "state">> = [
  * stream has reported finished; once a run settles, the stored status says
  * the rest (so a page opened after the run needs no events).
  */
+/** The worker's first step when the tender had no PDF (apps/worker/tasks/analysis.py). */
+export const FETCH_STEP = "fetch_document";
+
 export function steps(
   a: Pick<AnalysisView, "status" | "recommendation" | "decision">,
   seen: ReadonlySet<string>,
+  started: ReadonlySet<string> = new Set(),
 ): Step[] {
   const p = phase(a);
+  // Shown only when this run had to download the tender PDF (known from the stream).
+  const fetch: Step[] =
+    seen.has(FETCH_STEP) || started.has(FETCH_STEP)
+      ? [
+          {
+            key: FETCH_STEP,
+            label: "Download and read the tender PDF",
+            state: seen.has(FETCH_STEP) || a.recommendation != null ? "done" : p === "failed" ? "failed" : "active",
+          },
+        ]
+      : [];
   const firstPassDone = a.recommendation != null;
 
   const main: Step[] = ANALYSIS_STEPS.map((s) => ({ ...s, state: "pending" }));
+  const fetching = fetch[0] !== undefined && fetch[0].state !== "done";
   if (firstPassDone) {
     for (const s of main) s.state = "done";
   } else {
@@ -165,7 +181,7 @@ export function steps(
     // A failed run opened afterwards has no events, so which step failed is
     // unknown: mark one only if the stream showed how far the run got.
     const knowsWhere = p !== "failed" || seen.size > 0;
-    if ((p === "queued" || p === "analysing" || p === "failed") && knowsWhere) {
+    if ((p === "queued" || p === "analysing" || p === "failed") && knowsWhere && !fetching) {
       // What can run now: the next sequential step, or all four checks at once.
       const next = main.find((s) => s.state !== "done");
       if (next) {
@@ -190,7 +206,7 @@ export function steps(
     decisionStep.label = "Answering your question";
     decisionStep.state = "active";
   }
-  const out = [...main, decisionStep];
+  const out = [...fetch, ...main, decisionStep];
 
   if (a.decision === "bid") {
     for (const [key, label] of [

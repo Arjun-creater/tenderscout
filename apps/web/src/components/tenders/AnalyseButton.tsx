@@ -3,40 +3,40 @@
 // Eligibility is checked on demand: the daily matching only ranks tenders,
 // and a full bid analysis (several LLM calls) runs when someone asks for it.
 //
-// The analysis reads the tender's text, so it needs the PDF. Portal listings
-// often arrive without it (the document may sit behind a login): then the
-// button asks for the PDF, attaches it, waits while it's read, and analyses.
+// The analysis reads the tender's text, so it needs the PDF:
+// - "parsed": stored and read already → Analyse.
+// - "available": the portal serves it publicly (GeM) → Analyse; the worker
+//   downloads and reads it as the first step.
+// - "none" / "failed": we can't fetch it (CAPTCHA portal, no link, unreadable)
+//   → Attach PDF: the person attaches the copy they downloaded.
 import { Paperclip } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui";
-import { analyseUploaded, attachTenderPdf, startAnalysis } from "@/lib/api/actions";
+import { startAnalysis } from "@/lib/api/actions";
+import type { MatchView } from "@/lib/api/types";
+import { attachHint, sourceLabel } from "@/lib/tenders";
+import { ATTACH_LABEL, useAttachAndAnalyse } from "./useAttachAndAnalyse";
 
-export type PdfStatus = "none" | "processing" | "parsed" | "failed";
-
-type Step = "idle" | "uploading" | "reading" | "starting";
-
-const BUSY_LABEL: Record<Exclude<Step, "idle">, string> = {
-  uploading: "Uploading…",
-  reading: "Reading PDF…",
-  starting: "Starting…",
-};
+export type PdfStatus = MatchView["pdf_status"];
 
 export function AnalyseButton({
   tenderId,
   companyId,
   analysisId,
   pdfStatus,
+  source,
 }: {
   tenderId: string;
   companyId: string;
   /** The latest analysis of this tender, if any: then the button opens it instead. */
   analysisId?: string | null;
   pdfStatus: PdfStatus;
+  source: string;
 }) {
   const router = useRouter();
-  const input = useRef<HTMLInputElement>(null);
-  const [step, setStep] = useState<Step>("idle");
+  const attach = useAttachAndAnalyse(tenderId, companyId);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (analysisId) {
@@ -47,74 +47,55 @@ export function AnalyseButton({
     );
   }
 
-  async function run(work: () => Promise<string>) {
+  if (pdfStatus === "none" || pdfStatus === "failed") {
+    const busy = attach.step !== "idle";
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <input {...attach.inputProps} />
+        <Button variant="secondary" className="px-4 py-2" disabled={busy} onClick={attach.pick}>
+          {!busy && <Paperclip className="size-4" aria-hidden />}
+          {busy ? ATTACH_LABEL[attach.step as keyof typeof ATTACH_LABEL] : "Attach PDF"}
+        </Button>
+        {attach.error ? (
+          <p role="alert" className="max-w-48 text-sm text-bad">
+            {attach.error}
+          </p>
+        ) : (
+          <p className="max-w-48 text-sm text-subtle">{attachHint(source, pdfStatus)}</p>
+        )}
+      </div>
+    );
+  }
+
+  async function analyse() {
+    setStarting(true);
     setError(null);
     try {
-      router.push(`/analyses/${await work()}`);
+      router.push(`/analyses/${await startAnalysis(tenderId, companyId)}`);
     } catch (e) {
       setError((e as Error).message);
-      setStep("idle");
+      setStarting(false);
     }
   }
 
-  const needsPdf = pdfStatus === "none" || pdfStatus === "failed";
-  const label =
-    step !== "idle" ? BUSY_LABEL[step] : needsPdf ? "Add PDF" : pdfStatus === "processing" ? "Reading PDF…" : "Analyse";
-
+  const reading = pdfStatus === "processing";
   return (
     <div className="flex flex-col items-start gap-1">
-      {needsPdf && (
-        <input
-          ref={input}
-          type="file"
-          accept="application/pdf,.pdf"
-          className="hidden"
-          aria-label="Tender PDF"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file) return;
-            void run(async () => {
-              setStep("uploading");
-              const up = await attachTenderPdf(tenderId, file);
-              return analyseUploaded(up, companyId, {
-                onReading: () => setStep("reading"),
-                onStarting: () => setStep("starting"),
-              });
-            });
-          }}
-        />
-      )}
       <Button
         variant="secondary"
         className="px-4 py-2"
-        disabled={step !== "idle" || pdfStatus === "processing"}
+        disabled={starting || reading}
+        onClick={analyse}
         title={
-          needsPdf
-            ? pdfStatus === "failed"
-              ? "The PDF couldn't be read. Attach a text-based copy to analyse this tender."
-              : "This tender came without its PDF. Attach it to analyse the tender."
-            : pdfStatus === "processing"
+          pdfStatus === "available"
+            ? `The tender PDF is downloaded from ${sourceLabel(source)} first`
+            : reading
               ? "The PDF is being read. Reload in a minute."
               : undefined
         }
-        onClick={() =>
-          needsPdf
-            ? input.current?.click()
-            : void run(() => {
-                setStep("starting");
-                return startAnalysis(tenderId, companyId);
-              })
-        }
       >
-        {needsPdf && step === "idle" && <Paperclip className="size-4" aria-hidden />}
-        {label}
+        {starting ? "Starting…" : reading ? "Reading PDF…" : "Analyse"}
       </Button>
-      {needsPdf && step === "idle" && !error && (
-        <p className="max-w-48 text-sm text-subtle">
-          {pdfStatus === "failed" ? "PDF unreadable" : "No PDF yet"}
-        </p>
-      )}
       {error && (
         <p role="alert" className="max-w-48 text-sm text-bad">
           {error}

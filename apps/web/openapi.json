@@ -1739,6 +1739,7 @@
           "pdf_status": {
             "enum": [
               "none",
+              "available",
               "processing",
               "parsed",
               "failed"
@@ -2411,9 +2412,10 @@
             "title": "Organization"
           },
           "pdf_status": {
-            "description": "none / processing / parsed / failed: a tender is analysable once parsed.",
+            "description": "none / available / processing / parsed / failed. Analysable when parsed, or available (the analysis downloads the PDF first).",
             "enum": [
               "none",
+              "available",
               "processing",
               "parsed",
               "failed"

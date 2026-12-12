@@ -990,7 +990,7 @@ export interface components {
              * Pdf Status
              * @enum {string}
              */
-            pdf_status: "none" | "processing" | "parsed" | "failed";
+            pdf_status: "none" | "available" | "processing" | "parsed" | "failed";
             /** Reason */
             reason: string | null;
             source: components["schemas"]["TenderSource"];
@@ -1223,10 +1223,10 @@ export interface components {
             organization: string | null;
             /**
              * Pdf Status
-             * @description none / processing / parsed / failed: a tender is analysable once parsed.
+             * @description none / available / processing / parsed / failed. Analysable when parsed, or available (the analysis downloads the PDF first).
              * @enum {string}
              */
-            pdf_status: "none" | "processing" | "parsed" | "failed";
+            pdf_status: "none" | "available" | "processing" | "parsed" | "failed";
             /** Published At */
             published_at: string | null;
             source: components["schemas"]["TenderSource"];

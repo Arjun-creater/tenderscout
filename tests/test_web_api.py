@@ -16,7 +16,7 @@ from core.embeddings import FakeEmbedder
 from core.storage import InMemoryObjectStore, get_object_store
 from core.tasks import FakeTaskQueue, get_task_queue
 from db.models import Analysis, AuditLog, DocumentFlag, Tender
-from db.models.enums import AnalysisStatus, CompanyDocType, Recommendation
+from db.models.enums import AnalysisStatus, CompanyDocType, Recommendation, TenderSource
 from db.session import get_session, get_sessions
 from ingestion.listing import ensure_listing_embeddings
 from mcp_servers.common.deps import ServerDeps
@@ -296,7 +296,20 @@ async def test_tender_search_detail_and_pdf(
     assert any(t["source_ref"] == "DEMO-DESKTOPS-2026" for t in found)
     pdfs = {t["source_ref"]: t["pdf_status"] for t in (await api.get("/tenders")).json()}
     assert pdfs["DEMO-DESKTOPS-2026"] == "parsed"
-    assert pdfs["GEM/2026/B/7654399"] == "none"
+    assert pdfs["GEM/2026/B/7654399"] == "none"  # no document link stored
+
+    # A GeM listing with its public document link: analysable, PDF fetched on demand.
+    gem = uuid.uuid4()
+    async with sessions() as s, s.begin():
+        s.add(
+            Tender(
+                id=gem, source=TenderSource.GEM, source_ref="GEM/2026/B/2", title="t",
+                source_url="https://bidplus.gem.gov.in/showbidDocument/2",
+            )
+        )  # fmt: skip
+    assert (await api.get(f"/tenders/{gem}")).json()["pdf_status"] == "available"
+    listed = {t["id"]: t["pdf_status"] for t in (await api.get("/tenders")).json()}
+    assert listed[str(gem)] == "available"
     assert (await api.get("/tenders", params={"q": "desktop zzzz"})).json() == []
     # LIKE wildcards are literal characters, not "match anything".
     assert (await api.get("/tenders", params={"q": "%"})).json() == []

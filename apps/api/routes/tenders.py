@@ -24,6 +24,7 @@ from core.tasks import TaskQueue, get_task_queue
 from db.models import Tender, TenderChunk, TenderDocument
 from db.models.enums import ParseStatus, TenderDocKind, TenderSource, TenderStatus
 from db.session import get_session
+from ingestion.fetchers.base import public_document_url
 
 router = APIRouter(prefix="/tenders", tags=["tenders"])
 
@@ -253,7 +254,8 @@ class TenderView(BaseModel):
     bid_deadline: datetime | None
     status: TenderStatus
     pdf_status: PdfStatus = Field(
-        description="none / processing / parsed / failed: a tender is analysable once parsed."
+        description="none / available / processing / parsed / failed. "
+        "Analysable when parsed, or available (the analysis downloads the PDF first)."
     )
     documents: list[TenderDocumentView] = []
 
@@ -261,17 +263,22 @@ class TenderView(BaseModel):
 async def pdf_statuses(
     session: AsyncSession, tender_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, PdfStatus]:
-    """PDF state of many tenders in one query (for list pages)."""
+    """PDF state of many tenders in two queries, however many tenders (list pages)."""
+    if not tender_ids:
+        return {}
     found: dict[uuid.UUID, list[ParseStatus]] = {t: [] for t in tender_ids}
-    if tender_ids:
-        rows = await session.execute(
-            select(TenderDocument.tender_id, TenderDocument.parse_status).where(
-                TenderDocument.tender_id.in_(tender_ids)
-            )
+    rows = await session.execute(
+        select(TenderDocument.tender_id, TenderDocument.parse_status).where(
+            TenderDocument.tender_id.in_(tender_ids)
         )
-        for tender_id, parse in rows:
-            found[tender_id].append(parse)
-    return {t: pdf_status(found[t]) for t in tender_ids}
+    )
+    for tender_id, parse in rows:
+        found[tender_id].append(parse)
+    links = await session.execute(
+        select(Tender.id, Tender.source, Tender.source_url).where(Tender.id.in_(tender_ids))
+    )
+    downloadable = {tid: public_document_url(src, url) is not None for tid, src, url in links}
+    return {t: pdf_status(found[t], downloadable.get(t, False)) for t in tender_ids}
 
 
 def _tender_view(
@@ -291,7 +298,12 @@ def _tender_view(
         published_at=t.published_at,
         bid_deadline=t.bid_deadline,
         status=t.status,
-        pdf_status=pdf if pdf is not None else pdf_status([d.parse_status for d in docs or []]),
+        pdf_status=pdf
+        if pdf is not None
+        else pdf_status(
+            [d.parse_status for d in docs or []],
+            public_document_url(t.source, t.source_url) is not None,
+        ),
         documents=[
             TenderDocumentView(
                 id=d.id,

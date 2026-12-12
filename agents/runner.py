@@ -162,7 +162,7 @@ async def advance(
     if isinstance(graph_input, _Skip):
         return await _outcome(graph, config, analysis_id, thread_id)
 
-    await _save(deps.sessions, analysis_id, status=AnalysisStatus.RUNNING, error=None)
+    await save_analysis(deps.sessions, analysis_id, status=AnalysisStatus.RUNNING, error=None)
     await deps.events.publish(analysis_id, "status", {"status": AnalysisStatus.RUNNING})
     context = BidContext(
         llm=deps.llm,
@@ -179,7 +179,7 @@ async def advance(
     except Exception as exc:
         log.exception("bid analysis %s failed", analysis_id)
         error = f"{type(exc).__name__}: {exc}"[:2000]
-        await _save(deps.sessions, analysis_id, status=AnalysisStatus.FAILED, error=error)
+        await save_analysis(deps.sessions, analysis_id, status=AnalysisStatus.FAILED, error=error)
         await deps.events.publish(analysis_id, "failed", {"error": error})
         raise
 
@@ -250,10 +250,10 @@ async def _persist(sessions: async_sessionmaker[AsyncSession], out: AnalysisOutc
         }
     if d := s.get("decision"):
         values |= {"decision": d.decision, "decided_by": d.by, "decision_note": d.note}
-    await _save(sessions, out.analysis_id, **values)
+    await save_analysis(sessions, out.analysis_id, **values)
 
 
-async def _save(
+async def save_analysis(
     sessions: async_sessionmaker[AsyncSession], analysis_id: uuid.UUID, **values: Any
 ) -> None:
     async with sessions() as session, session.begin():

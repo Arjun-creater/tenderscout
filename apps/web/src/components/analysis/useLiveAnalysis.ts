@@ -6,7 +6,8 @@
  * one way (server → browser), and EventSource reconnects by itself, resending
  * the last event id so nothing is missed.
  *
- * Events: "node" when a graph step finishes, "qa_answer" when a question is
+ * Events: "status" when a run starts (with `step` when it first downloads the
+ * tender PDF), "node" when a graph step finishes, "qa_answer" when a question is
  * answered, and "awaiting_decision" / "completed" / "failed" when a run
  * settles. A fresh stream replays the analysis's earlier events too, so a
  * settle event may be an old one: on each, re-read the analysis and stop only
@@ -25,6 +26,8 @@ export type Connection = "idle" | "connecting" | "open" | "reconnecting";
 export function useLiveAnalysis(initial: AnalysisView) {
   const [analysis, setAnalysis] = useState(initial);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
+  // Steps announced as started (the PDF download, which runs before the graph).
+  const [started, setStarted] = useState<ReadonlySet<string>>(() => new Set());
   const [connection, setConnection] = useState<Connection>("idle");
   const live = isLive(phase(analysis));
   const id = analysis.id;
@@ -49,6 +52,10 @@ export function useLiveAnalysis(initial: AnalysisView) {
       const { node } = JSON.parse((e as MessageEvent<string>).data) as { node: string };
       setSeen((prev) => new Set(prev).add(node));
     });
+    source.addEventListener("status", (e) => {
+      const { step } = JSON.parse((e as MessageEvent<string>).data) as { step?: string };
+      if (step) setStarted((prev) => new Set(prev).add(step));
+    });
     source.addEventListener("qa_answer", () => void refresh());
     for (const name of SETTLE_EVENTS) source.addEventListener(name, () => void refresh());
 
@@ -59,5 +66,5 @@ export function useLiveAnalysis(initial: AnalysisView) {
     };
   }, [id, live]);
 
-  return { analysis, setAnalysis, seen, connection: live ? connection : "idle" };
+  return { analysis, setAnalysis, seen, started, connection: live ? connection : "idle" };
 }

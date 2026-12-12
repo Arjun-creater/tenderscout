@@ -17,14 +17,17 @@ EXPIRING_WITHIN_DAYS = 60  # a certificate this close to expiry needs renewing n
 
 DocStatus = Literal["valid", "expiring", "expired", "no_expiry"]
 
-PdfStatus = Literal["none", "processing", "parsed", "failed"]
+PdfStatus = Literal["none", "available", "processing", "parsed", "failed"]
 
 
-def pdf_status(parse_statuses: Sequence[ParseStatus | str]) -> PdfStatus:
-    """Whether a tender can be analysed: it needs at least one parsed PDF.
+def pdf_status(
+    parse_statuses: Sequence[ParseStatus | str], downloadable: bool = False
+) -> PdfStatus:
+    """Whether a tender can be analysed: it needs a parsed PDF, or one we can fetch.
 
-    Listings from portals often come without the PDF (it may sit behind a
-    login), so "none" is common, and the web app offers to attach one.
+    "available": no PDF stored yet, but the portal serves it publicly (GeM), so
+    the analysis downloads it first. "none": the person must attach it (the
+    portal wants a login or CAPTCHA, or the tender has no document link).
     """
     statuses = {ParseStatus(s) for s in parse_statuses}
     if ParseStatus.PARSED in statuses:
@@ -33,7 +36,7 @@ def pdf_status(parse_statuses: Sequence[ParseStatus | str]) -> PdfStatus:
         return "processing"
     if ParseStatus.FAILED in statuses:
         return "failed"
-    return "none"
+    return "available" if downloadable else "none"
 
 
 def document_status(valid_until: date | None, today: date) -> tuple[DocStatus, int | None]:

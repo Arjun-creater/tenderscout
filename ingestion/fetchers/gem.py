@@ -83,6 +83,7 @@ def parse_bid(doc: dict[str, Any]) -> TenderListing | None:
 @register_fetcher
 class GemFetcher(TenderFetcher):
     source = TenderSource.GEM
+    public_documents = True  # /showbidDocument/<b_id> needs no login or CAPTCHA
 
     async def list_tenders(self, max_pages: int) -> AsyncIterator[TenderListing]:
         page_html = (await self.http.get(LISTING_PAGE)).text

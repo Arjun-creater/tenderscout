@@ -52,7 +52,9 @@ def risk(severity: str, verified: bool = True) -> dict[str, Any]:
 
 
 def test_pdf_status() -> None:
-    assert pdf_status([]) == "none"  # a listing without its PDF
+    assert pdf_status([]) == "none"  # a listing without its PDF, from a closed portal
+    assert pdf_status([], downloadable=True) == "available"  # GeM: fetched when analysed
+    assert pdf_status(["parsed"], downloadable=True) == "parsed"
     assert pdf_status(["failed", "pending"]) == "processing"
     assert pdf_status(["failed"]) == "failed"
     # One readable document is enough (e.g. the main PDF parsed, a corrigendum failed).

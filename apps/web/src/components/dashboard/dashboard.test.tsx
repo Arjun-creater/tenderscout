@@ -56,11 +56,16 @@ describe("MatchesTable", () => {
     expect(screen.getByText("Eligible · 2 risks").className).toContain("text-good");
   });
 
-  it("asks for the PDF when the listing came without one", () => {
-    render(<MatchesTable matches={[match({ pdf_status: "none" })]} companyId="c1" now={NOW} empty="none" />);
+  it("analyses a GeM tender directly: its PDF is fetched as the first step", () => {
+    render(<MatchesTable matches={[match({ source: "gem", pdf_status: "available" })]} companyId="c1" now={NOW} empty="none" />);
+    expect(screen.getByRole("button", { name: "Analyse" }).getAttribute("title")).toMatch(/downloaded from GeM/);
+  });
+
+  it("asks for the PDF only when TenderScout can't fetch it", () => {
+    render(<MatchesTable matches={[match({ source: "cppp", pdf_status: "none" })]} companyId="c1" now={NOW} empty="none" />);
     expect(screen.queryByRole("button", { name: "Analyse" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Add PDF" })).toBeTruthy();
-    expect(screen.getByText("No PDF yet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Attach PDF" })).toBeTruthy();
+    expect(screen.getByText("CPPP needs a CAPTCHA to download")).toBeTruthy();
   });
 
   it("shows the empty message", () => {

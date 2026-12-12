@@ -3,8 +3,8 @@ new documents to MinIO, and hand back their ids for ingestion.
 
 Documents are capped per run on purpose. A daily GeM listing has thousands of
 bids; downloading every PDF would be slow, costly to store, and impolite to the
-portal. Phase 3's matching graph decides which tenders deserve a download;
-until then only the newest few are fetched.
+portal. Tenders whose PDF wasn't fetched here are downloaded on demand, when
+someone analyses one (ingestion/on_demand.py).
 """
 
 import hashlib
@@ -20,7 +20,7 @@ from core.storage import ObjectStore, tender_document_key
 from db.models import Tender, TenderDocument
 from db.models.enums import TenderDocKind
 from ingestion.fetchers.base import TenderFetcher, TenderListing
-from ingestion.fetchers.http import FetchError
+from ingestion.fetchers.http import FetchError, PoliteHttpClient
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ async def run_fetcher(
             continue
         for url in listing.document_urls:
             try:
-                if doc_id := await _download(fetcher, sessions, store, tender_id, url):
+                if doc_id := await download_document(fetcher.http, sessions, store, tender_id, url):
                     stats.documents_new.append(doc_id)
             except FetchError as exc:
                 # One bad document must not abort the whole run.
@@ -89,13 +89,15 @@ async def run_fetcher(
     return stats
 
 
-async def _download(
-    fetcher: TenderFetcher,
+async def download_document(
+    http: PoliteHttpClient,
     sessions: async_sessionmaker[AsyncSession],
     store: ObjectStore,
     tender_id: uuid.UUID,
     url: str,
 ) -> uuid.UUID | None:
+    """Download a tender's PDF to the object store and add its row (parse
+    status pending). None if the tender already has a document."""
     async with sessions() as session:
         already = await session.scalar(
             select(TenderDocument.id).where(TenderDocument.tender_id == tender_id).limit(1)
@@ -103,7 +105,7 @@ async def _download(
     if already:
         return None  # tender documents already fetched on an earlier run
 
-    data = (await fetcher.http.get(url)).content
+    data = (await http.get(url)).content
     if not data.startswith(PDF_MAGIC):
         raise FetchError(f"{url} is not a PDF")
     sha = hashlib.sha256(data).hexdigest()

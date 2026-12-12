@@ -70,6 +70,26 @@ describe("steps", () => {
   });
 });
 
+describe("the PDF download step", () => {
+  it("appears only when the run downloads the PDF, and holds the graph back until done", () => {
+    expect(steps(a("running"), new Set()).some((s) => s.key === "fetch_document")).toBe(false);
+
+    const downloading = states(steps(a("running"), new Set(), new Set(["fetch_document"])));
+    expect(downloading.fetch_document).toBe("active");
+    expect(downloading.load_tender).toBe("pending");
+
+    const read = states(steps(a("running"), new Set(["fetch_document"]), new Set(["fetch_document"])));
+    expect(read.fetch_document).toBe("done");
+    expect(read.load_tender).toBe("active");
+  });
+
+  it("shows a failed download on that step", () => {
+    const s = states(steps(a("failed"), new Set(), new Set(["fetch_document"])));
+    expect(s.fetch_document).toBe("failed");
+    expect(s.load_tender).toBe("pending");
+  });
+});
+
 describe("eligibility rows", () => {
   const req = (id: string, over: Partial<Requirement> = {}): Requirement => ({
     id,

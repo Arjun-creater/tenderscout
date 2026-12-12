@@ -36,6 +36,7 @@ from core.tasks import TaskQueue, get_task_queue
 from db.models import Analysis, AuditLog, Company, Tender, TenderDocument
 from db.models.enums import AnalysisStatus, HumanDecision, Recommendation
 from db.session import get_sessions
+from ingestion.fetchers.base import public_document_url
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -48,7 +49,8 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True)]
 SSE_BLOCK_MS = 10_000
 
 NOT_ANALYSABLE = {
-    "none": "This tender has no PDF yet: attach the tender document to analyse it.",
+    "none": "This tender has no PDF, and its portal doesn't let us download it: "
+    "attach the tender document to analyse it.",
     "processing": "The tender's PDF is still being read. Try again in a minute.",
     "failed": "The tender's PDF couldn't be read: attach a text-based copy.",
 }
@@ -130,7 +132,8 @@ def _not_found(analysis_id: uuid.UUID) -> HTTPException:
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def start_analysis(body: StartAnalysis, sessions: Sessions, queue: Queue) -> Accepted:
     async with sessions() as s:
-        if await s.get(Tender, body.tender_id) is None:
+        tender = await s.get(Tender, body.tender_id)
+        if tender is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No tender {body.tender_id}.")
         if await s.get(Company, body.company_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No company {body.company_id}.")
@@ -141,9 +144,11 @@ async def start_analysis(body: StartAnalysis, sessions: Sessions, queue: Queue) 
                         TenderDocument.tender_id == body.tender_id
                     )
                 )
-            )
+            ),
+            downloadable=public_document_url(tender.source, tender.source_url) is not None,
         )
-    if pdf != "parsed":
+    # "available": the worker downloads the PDF from the portal before the agents run.
+    if pdf not in ("parsed", "available"):
         # The agents read the tender's text, so there must be a parsed PDF.
         # Each case needs a different action from the person, so say which.
         raise HTTPException(status.HTTP_409_CONFLICT, NOT_ANALYSABLE[pdf])
