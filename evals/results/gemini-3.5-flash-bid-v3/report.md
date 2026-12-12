@@ -2,7 +2,7 @@
 
 - **Model:** `gemini-3.5-flash` · **prompt set:** `bid-v3` · **run:** `gemini-3.5-flash-bid-v3`
 - **Dataset:** 2 synthetic tenders x companies strong, medium, weak = 6 analyses (0 crashed)
-- **Written:** 2026-12-12 18:55 UTC by `evals/run_evals.py`
+- **Written:** 2026-12-12 18:59 UTC by `evals/run_evals.py`
 
 ## Summary
 

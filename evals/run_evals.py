@@ -86,6 +86,11 @@ def write_report(run_dir: Path, meta: dict[str, Any]) -> str:
         if mine:
             columns.append((suite.title(), summarize(mine)))
     names = sorted({r["company"] for r in records}, key=COMPANY_KEYS.index)
+    # The model that produced the runs, not whichever one is configured now
+    # (matters for --report-only).
+    models = sorted({r["model"] for r in records if r.get("model")})
+    if models:
+        meta = meta | {"model": ", ".join(models)}
     run_tenders = {t: tenders[t] for t in sorted({r["tender"] for r in records})}
     text = report.render(columns, scores, run_tenders, meta | {"companies": names})
     (run_dir / "report.md").write_text(text)
