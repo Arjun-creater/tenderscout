@@ -1,6 +1,7 @@
 """PDF parsing on the fixture PDFs. Fake OCR, so no Tesseract needed."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -58,6 +59,14 @@ def test_tables_extracted_as_markdown_without_duplicating_text(fixture_pdf: Load
     # Cell text must not also appear as loose paragraphs.
     assert "Rs. 2 Crore" not in _all_text(doc.pages[0])
     assert "PRE-QUALIFICATION CRITERIA" in _all_text(doc.pages[0])
+
+
+def test_wrapped_table_cell_reads_as_plain_text() -> None:
+    # An eval tender whose criteria table wraps a cell onto two lines.
+    data = (Path(__file__).parents[1] / "evals/dataset/pdfs/T07/annexure.pdf").read_bytes()
+    table = parse_pdf(data, FakeOcr()).pages[0].tables[0]
+    assert "<br>" not in table
+    assert "minimum INR 1.00 Crore" in table
 
 
 @pytest.mark.parametrize("data", [b"%PDF-1.7 this is not really a pdf", b"", b"hello"])

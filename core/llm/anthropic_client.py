@@ -21,7 +21,14 @@ from typing import Any
 import anthropic
 from pydantic import BaseModel, ValidationError
 
-from core.llm.client import LLMError, LLMRefusalError, LLMResult, PromptSpec, Usage
+from core.llm.client import (
+    LLMError,
+    LLMRateLimitError,
+    LLMRefusalError,
+    LLMResult,
+    PromptSpec,
+    Usage,
+)
 from core.llm.pricing import cost_usd
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -85,6 +92,10 @@ class AnthropicLLM:
         started = time.perf_counter()
         try:
             response = await self._client.beta.messages.parse(**kwargs)
+        except anthropic.RateLimitError as exc:
+            raise LLMRateLimitError(
+                f"Anthropic rate limit reached after retries (request {exc.request_id})"
+            ) from exc
         except anthropic.APIStatusError as exc:
             # Log-safe: status + request id, never the prompt (it holds tender text).
             raise LLMError(

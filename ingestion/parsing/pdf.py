@@ -3,6 +3,8 @@
 This is CPU-bound and synchronous; the async pipeline calls it via to_thread.
 """
 
+import re
+
 import pymupdf
 
 from ingestion.parsing.clean import normalize_block, strip_repeating_blocks
@@ -12,6 +14,8 @@ from ingestion.parsing.types import ParsedDocument, ParsedPage
 # Silence PyMuPDF's one-time "consider pymupdf_layout" hint: we deliberately use
 # the dependency-free 1.x build (see pyproject.toml).
 pymupdf.no_recommend_layout()
+
+BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 
 
 class PdfParseError(ValueError):
@@ -52,7 +56,10 @@ def _parse_page(page: pymupdf.Page, ocr: OcrEngine | None) -> ParsedPage:
 
     tables = page.find_tables().tables
     table_rects = [pymupdf.Rect(t.bbox) for t in tables]
-    table_md = [md for t in tables if (md := t.to_markdown().strip())]
+    # to_markdown() writes a line wrapped inside a cell as "<br>". Plain spaces
+    # keep the cell readable for the LLM and quotable: a model copying the
+    # cell writes a space there, and the citation check must find it.
+    table_md = [md for t in tables if (md := BR.sub(" ", t.to_markdown()).strip())]
 
     blocks = []
     # Block tuples: (x0, y0, x1, y1, text, block_no, block_type); type 0 = text.

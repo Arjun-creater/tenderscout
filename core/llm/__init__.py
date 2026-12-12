@@ -1,7 +1,15 @@
 """Provider-neutral LLM access. Agents import from here, never from a vendor SDK."""
 
 from core.config import get_settings, llm_model
-from core.llm.client import LLMClient, LLMError, LLMRefusalError, LLMResult, PromptSpec, Usage
+from core.llm.client import (
+    LLMClient,
+    LLMError,
+    LLMRateLimitError,
+    LLMRefusalError,
+    LLMResult,
+    PromptSpec,
+    Usage,
+)
 
 
 def get_llm() -> LLMClient:
@@ -38,6 +46,7 @@ def get_llm() -> LLMClient:
 __all__ = [
     "LLMClient",
     "LLMError",
+    "LLMRateLimitError",
     "LLMRefusalError",
     "LLMResult",
     "PromptSpec",

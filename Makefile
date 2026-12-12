@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset mcp-tender mcp-company web-install web web-docker web-test web-types web-check
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report mcp-tender mcp-company web-install web web-docker web-test web-types web-check
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -82,6 +82,14 @@ WEB_PATH := PATH="$(HOME)/.local/node/bin:$$PATH" NEXT_TELEMETRY_DISABLED=1
 
 eval-dataset:  ## Regenerate the eval tenders (YAML labels + PDFs) from evals/dataset/author.py
 	uv run python -m evals.dataset.author
+
+EVAL_ARGS = $(if $(fake),--fake) $(if $(limit),--limit $(limit)) $(if $(tenders),--tenders $(tenders)) $(if $(companies),--companies $(companies)) $(if $(run),--run $(run)) $(if $(reset),--reset-db)
+
+eval: docker-check  ## Eval: 30 tenders x 3 companies (real LLM; resumable). fake=1 limit=3 tenders=T05 companies=weak
+	docker compose exec worker python -m evals.run_evals $(EVAL_ARGS)
+
+eval-report: docker-check  ## Rewrite the eval report from saved runs: make eval-report [fake=1] [run=<name>]
+	docker compose exec worker python -m evals.run_evals --report-only $(EVAL_ARGS)
 
 web-install:  ## Install the web app's packages
 	cd apps/web && $(WEB_PATH) npm ci

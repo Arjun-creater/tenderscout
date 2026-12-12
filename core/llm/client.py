@@ -75,6 +75,17 @@ class LLMError(Exception):
     """The call failed or returned something unusable (API error, truncation, bad JSON)."""
 
 
+class LLMRateLimitError(LLMError):
+    """The provider's rate limit or quota was hit, even after retries.
+
+    Its own type because callers treat it differently from a broken call: a
+    batch job (the evals) should stop and resume later, not record a failure.
+    The message says which limit, so it is safe to show and log.
+    """
+
+    RATE_LIMIT_MARK = "rate limit"  # every message contains this, for errors kept as text
+
+
 class LLMRefusalError(LLMError):
     """The model (and any fallback) declined the request on safety grounds."""
 

@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from pydantic import BaseModel
 
-from core.llm import LLMError, LLMRefusalError, PromptSpec
+from core.llm import LLMError, LLMRateLimitError, LLMRefusalError, PromptSpec
 from core.llm.anthropic_client import FALLBACK_BETA, AnthropicLLM
 from core.llm.fake import FakeLLM
 from core.llm.pricing import cost_usd
@@ -189,6 +189,15 @@ async def test_api_error_is_wrapped_without_prompt_text() -> None:
         await make_llm(rec).structured(PROMPT, {"thing": "SECRET TENDER TEXT"}, Answer)
     assert "400" in str(err.value)
     assert "SECRET" not in str(err.value)
+
+
+async def test_rate_limit_has_its_own_error() -> None:
+    rec = Recorder(
+        status=429,
+        body={"type": "error", "error": {"type": "rate_limit_error", "message": "slow down"}},
+    )
+    with pytest.raises(LLMRateLimitError, match=LLMRateLimitError.RATE_LIMIT_MARK):
+        await make_llm(rec).structured(PROMPT, {"thing": "x"}, Answer)
 
 
 # --- FakeLLM -------------------------------------------------------------------------

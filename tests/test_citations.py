@@ -25,6 +25,8 @@ def test_normalize_absorbs_layout_and_typography() -> None:
         "1 average annual turnover rs. 2 crore"
     )
     assert normalize("[page 3]\nText") == "text"
+    # A wrapped table cell, as PyMuPDF's to_markdown() writes it.
+    assert normalize("|minimum INR<br>1.00 Crore|") == normalize("minimum INR 1.00 Crore")
 
 
 def test_page_slice_of_multi_page_chunk() -> None:

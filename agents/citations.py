@@ -34,6 +34,7 @@ from agents.tools import McpTools
 from mcp_servers.tender_mcp.schemas import ChunkHit
 
 PAGE_MARKER = re.compile(r"\[page (\d+)\]")
+BR = re.compile(r"<br\s*/?>", re.IGNORECASE)
 ELLIPSIS = re.compile(r"\.{3,}|…")
 MIN_QUOTE_CHARS = 12  # "Rs. 50" is on half the pages of a tender; it proves nothing
 
@@ -55,6 +56,7 @@ _TRANSLATE = str.maketrans(
 def normalize(text: str) -> str:
     t = unicodedata.normalize("NFKC", text)
     t = PAGE_MARKER.sub(" ", t)
+    t = BR.sub(" ", t)  # line breaks inside Markdown table cells (chunks parsed before the fix)
     t = t.translate(_TRANSLATE)
     t = re.sub(r"\s*-+\s*", "", t)  # "half-\nyearly", "half - yearly", "---" separators
     t = t.casefold()

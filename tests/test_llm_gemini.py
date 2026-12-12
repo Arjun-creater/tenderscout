@@ -9,7 +9,7 @@ from google.genai import errors, types
 from pydantic import BaseModel
 
 from agents.prompts import ALL_PROMPTS
-from core.llm import LLMError, LLMRefusalError, PromptSpec
+from core.llm import LLMError, LLMRateLimitError, LLMRefusalError, PromptSpec
 from core.llm.gemini_client import GeminiLLM
 
 
@@ -118,13 +118,14 @@ async def test_bad_responses(
 
 async def test_rate_limit_and_api_errors_are_readable() -> None:
     g, _ = llm(errors.ClientError(429, {"error": {"message": "quota"}}))
-    with pytest.raises(LLMError, match="rate limit"):
+    with pytest.raises(LLMRateLimitError, match=LLMRateLimitError.RATE_LIMIT_MARK):
         await g.structured(PROMPT, {"x": "y"}, Answer)
 
     g, _ = llm(errors.ClientError(400, {"error": {"message": "echo: SECRET TENDER TEXT"}}))
     with pytest.raises(LLMError) as err:
         await g.structured(PROMPT, {"x": "SECRET TENDER TEXT"}, Answer)
     assert "400" in str(err.value) and "SECRET" not in str(err.value)
+    assert not isinstance(err.value, LLMRateLimitError)
 
 
 async def test_overloaded_model_falls_back_once() -> None:

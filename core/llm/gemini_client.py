@@ -31,7 +31,14 @@ from google import genai
 from google.genai import errors, types
 from pydantic import BaseModel, ValidationError
 
-from core.llm.client import LLMError, LLMRefusalError, LLMResult, PromptSpec, Usage
+from core.llm.client import (
+    LLMError,
+    LLMRateLimitError,
+    LLMRefusalError,
+    LLMResult,
+    PromptSpec,
+    Usage,
+)
 
 # Finish reasons that mean "the model declined", as opposed to "it broke".
 _REFUSALS = {
@@ -110,7 +117,7 @@ class GeminiLLM:
                 )
         except errors.ClientError as exc:
             if exc.code == 429:
-                raise LLMError(
+                raise LLMRateLimitError(
                     "Gemini rate limit reached (free tier: per-minute and per-day quotas). "
                     "Try again later."
                 ) from exc
