@@ -177,6 +177,25 @@ services:
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
 
+  # The web app as a production build. Behind a profile so `make up` doesn't
+  # clash with `make web` (the dev server) on port 3000; `make web-docker` runs it.
+  web:
+    profiles: ["web"]
+    build:
+      context: apps/web
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:${API_PORT:-8000}}
+    image: tenderscout-web
+    environment:
+      # Server Components call the API over the compose network; the browser
+      # uses NEXT_PUBLIC_API_URL (baked in above), which must reach the host port.
+      API_URL: http://api:8000
+      COMPANY_ID: ${COMPANY_ID:-}
+    ports: ["${WEB_PORT:-3000}:3000"]
+    depends_on:
+      api:
+        condition: service_healthy
+
   # Scheduler: daily portal fetch, matching and digest. Exactly one beat must run, or
   # every schedule would fire once per beat instance.
   beat:

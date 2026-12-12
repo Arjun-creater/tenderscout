@@ -26,6 +26,7 @@ make test        # unit + DB tests
 make test-docker # same, inside the worker container (adds the real-Tesseract test)
 make lint        # ruff + mypy --strict
 make web         # the web app on http://localhost:3000 (Next.js; see apps/web/README.md)
+                  # or `make web-docker` for the production build in a container
 
 # Ingest a tender PDF
 curl -F file=@tests/fixtures/text_tender.pdf localhost:8000/tenders/upload

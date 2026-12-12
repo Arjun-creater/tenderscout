@@ -65,8 +65,12 @@ async def test_profile(api: AsyncClient, demo: dict[str, uuid.UUID]) -> None:
     # No range set: matching caps at 5x average turnover.
     assert Decimal(p["effective_max_tender_value"]) == Decimal("26500000.00")
     assert p["digest"] == {"channels": ["email"], "time": "08:00 IST"}
-    c = p["completeness"]
-    assert 0 < c["percent"] < 100 and "year founded" in c["missing"]
+    assert p["contact_name"] == "Rakesh Sharma" and p["founded_year"] == 2011
+    # The demo profile is complete (its expired ISO certificate isn't flagged yet).
+    assert p["completeness"] == {"percent": 100, "missing": [], "missing_documents": 0}
+    cleared = (await api.patch(company_url(demo), json={"founded_year": None})).json()
+    c = cleared["completeness"]
+    assert 0 < c["percent"] < 100 and c["missing"] == ["year founded"]
     assert (await api.get(f"/companies/{uuid.uuid4()}")).status_code == 404
 
 

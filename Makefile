@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest mcp-tender mcp-company web-install web web-test web-types web-check
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest mcp-tender mcp-company web-install web web-docker web-test web-types web-check
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -85,6 +85,9 @@ web-install:  ## Install the web app's packages
 
 web:  ## Run the web app on http://localhost:3000 (needs the API: make up)
 	cd apps/web && $(WEB_PATH) npm run dev
+
+web-docker: docker-check  ## The web app as a production container on http://localhost:3000 (stop make web first)
+	docker compose --profile web up -d --build web
 
 web-test:  ## Web unit tests (Vitest)
 	cd apps/web && $(WEB_PATH) npm test

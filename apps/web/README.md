@@ -9,6 +9,7 @@ make web                 # http://localhost:3000 ; /styleguide shows every compo
 make web-test            # Vitest
 make web-check           # types, lint, tests, production build
 make web-types           # after changing an API model: regenerate src/lib/api-schema.d.ts
+make web-docker          # production build in Docker on :3000 (stop `make web` first)
 ```
 
 - **Typed API.** `openapi.json` is exported from FastAPI and turned into

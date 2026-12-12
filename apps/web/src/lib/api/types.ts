@@ -4,6 +4,7 @@ import type { components } from "../api-schema";
 type S = components["schemas"];
 
 export type CompanyView = S["CompanyView"];
+export type CompanyUpdate = S["CompanyUpdate"];
 export type CompanySummary = S["CompanySummary"];
 export type DocumentsView = S["DocumentsView"];
 export type DocumentView = S["DocumentView"];

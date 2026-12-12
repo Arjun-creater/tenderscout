@@ -1,6 +1,7 @@
 export { Button, ButtonLink, buttonClass } from "./Button";
 export { Card, CardHeader } from "./Card";
 export { Chip } from "./Chip";
+export { Field, inputClass } from "./Field";
 export { cx } from "./cx";
 export { PageCite } from "./PageCite";
 export { FilterPill, Tag } from "./Pill";

@@ -37,6 +37,8 @@ def build_demo_company(today: date) -> Company:
     company = Company(
         id=uuid.uuid4(),
         name="Sharma Electricals Pvt Ltd",
+        contact_name="Rakesh Sharma",  # fictional; the dashboard greets by first name
+        founded_year=2011,
         gstin=DEMO_GSTIN,
         pan="ABCDE1234F",
         udyam_no="UDYAM-DL-07-0012345",

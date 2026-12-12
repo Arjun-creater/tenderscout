@@ -7,6 +7,7 @@
  * sentence a person can act on.
  */
 import { browserApi } from "./browser";
+import type { CompanyUpdate } from "./types";
 
 type Client = typeof browserApi;
 
@@ -19,8 +20,14 @@ function explain(status: number, detail: unknown, conflict?: string): string {
   if (status === 409 && conflict) return conflict;
   if (status === 503) return "The task queue isn't running, so the analysis can't start (make up).";
   if (status === 413) return "That file is too large to upload.";
-  if (status === 415) return "That file isn't a PDF.";
+  if (status === 415) return typeof detail === "string" ? `Wrong file type: ${detail}.` : "That file type isn't accepted.";
   if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    // FastAPI's 422: [{loc: ["body", "title"], msg: "..."}, ...]
+    return (detail as Array<{ loc?: unknown[]; msg?: string }>)
+      .map((d) => `${String(d.loc?.at(-1) ?? "value")}: ${d.msg ?? "invalid"}`)
+      .join("; ");
+  }
   return `The API returned an error (${status}).`;
 }
 
@@ -175,5 +182,67 @@ export async function submitDecision(
         body: { decision, decided_by: decidedBy, note },
       }),
     NOT_WAITING,
+  );
+}
+
+// ---------------------------------------------------------------- profile
+
+/** Only the fields that changed (PATCH); identity fields (GSTIN, PAN…) aren't editable. */
+export async function updateCompany(companyId: string, patch: CompanyUpdate, client: Client = browserApi) {
+  return call(() =>
+    client.PATCH("/companies/{company_id}", {
+      params: { path: { company_id: companyId } },
+      body: patch,
+    }),
+  );
+}
+
+export interface DocumentUpload {
+  file: File;
+  doc_type: string;
+  title: string;
+  issued_by?: string;
+  issued_on?: string;
+  valid_until?: string;
+  /** The document this one replaces (a renewed certificate). */
+  replaces?: string;
+}
+
+export async function uploadCompanyDocument(
+  companyId: string,
+  doc: DocumentUpload,
+  client: Client = browserApi,
+) {
+  return call(() =>
+    client.POST("/companies/{company_id}/documents", {
+      params: { path: { company_id: companyId } },
+      body: doc as never, // multipart: built below; the generated type says JSON strings
+      bodySerializer: () => {
+        const form = new FormData();
+        for (const [key, value] of Object.entries(doc)) {
+          if (value !== undefined && value !== "") form.append(key, value as Blob | string);
+        }
+        return form;
+      },
+    }),
+  );
+}
+
+export interface ProjectInput {
+  title: string;
+  client_name: string;
+  client_type: "central_govt" | "state_govt" | "psu" | "private";
+  value: number;
+  start_date?: string | null;
+  end_date?: string | null;
+  description?: string | null;
+}
+
+export async function addProject(companyId: string, project: ProjectInput, client: Client = browserApi) {
+  return call(() =>
+    client.POST("/companies/{company_id}/projects", {
+      params: { path: { company_id: companyId } },
+      body: project,
+    }),
   );
 }

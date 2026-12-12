@@ -10,3 +10,8 @@ export const browserApi = createClient<paths>({ baseUrl: API_BASE });
 export function pdfPageUrl(tenderId: string, documentId: string, page: number): string {
   return `${API_BASE}/tenders/${tenderId}/documents/${documentId}/file#page=${page}`;
 }
+
+/** A company document (certificate etc.), served through the API. */
+export function companyDocumentUrl(companyId: string, documentId: string): string {
+  return `${API_BASE}/companies/${companyId}/documents/${documentId}/file`;
+}
