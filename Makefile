@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest mcp-tender mcp-company
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest mcp-tender mcp-company web-install web web-test web-types web-check
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -76,3 +76,22 @@ mcp-tender:  ## Run tender-mcp over stdio on the host (what Claude Desktop does)
 
 mcp-company:  ## Run company-mcp over stdio on the host
 	uv run python -m mcp_servers.company_mcp
+
+# --- Web app (apps/web, Next.js). Node from ~/.local/node if it isn't on PATH yet.
+WEB_PATH := PATH="$(HOME)/.local/node/bin:$$PATH" NEXT_TELEMETRY_DISABLED=1
+
+web-install:  ## Install the web app's packages
+	cd apps/web && $(WEB_PATH) npm ci
+
+web:  ## Run the web app on http://localhost:3000 (needs the API: make up)
+	cd apps/web && $(WEB_PATH) npm run dev
+
+web-test:  ## Web unit tests (Vitest)
+	cd apps/web && $(WEB_PATH) npm test
+
+web-types:  ## Regenerate the web app's API types after changing an API model
+	uv run python -m scripts.export_openapi
+	cd apps/web && $(WEB_PATH) npm run api:types
+
+web-check:  ## Web: types, lint, tests, production build
+	cd apps/web && $(WEB_PATH) npm run typecheck && $(WEB_PATH) npm run lint && $(WEB_PATH) npm test && $(WEB_PATH) npm run build

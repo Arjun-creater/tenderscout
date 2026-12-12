@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+/*
+ * TenderScout design tokens (Tailwind v4: every --color-* / --font-* here
+ * becomes a utility, e.g. bg-paper, text-ink, text-accent, font-display).
+ * Base colours from the brief; status colours sampled from the mockups.
+ */
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), var(--font-inter), ui-sans-serif, sans-serif;
+}
+
+@theme {
+  --color-paper: #f6f6f2; /* page background */
+  --color-surface: #ffffff; /* cards */
+  --color-sunken: #f4f4ef; /* table headers, stat tiles */
+  --color-line: #e6e5df; /* borders, dividers */
+  --color-ink: #16181d; /* text, dark panels */
+  --color-muted: #5e626b; /* secondary text */
+  --color-subtle: #8a8d94; /* tertiary text, placeholders */
+
+  --color-accent: #2741b8; /* indigo: primary actions, links, active nav */
+  --color-accent-hover: #1f3596;
+  --color-accent-soft: #e9ecf8;
+
+  --color-good: #1e6b4b; /* met, eligible, valid */
+  --color-good-soft: #e3f1e9;
+  --color-warn: #8a5300; /* missing document, expiring, medium risk */
+  --color-warn-soft: #fbefd5;
+  --color-warn-surface: #fdf6e6;
+  --color-warn-line: #f0d9a6;
+  --color-bad: #b42318; /* not met, not eligible, expired */
+  --color-bad-soft: #fbe4e1;
+  --color-bad-strong: #a11f1f; /* high risk badge */
+  --color-neutral: #4b4f57; /* unclear, low risk */
+  --color-neutral-soft: #eeeeea;
+}
+
+@layer base {
+  /* The mockups are drawn at about 15px body text; every rem scales from this. */
+  html {
+    font-size: 15px;
+  }
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display tracking-tight;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}

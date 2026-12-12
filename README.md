@@ -25,6 +25,7 @@ curl localhost:8000/health
 make test        # unit + DB tests
 make test-docker # same, inside the worker container (adds the real-Tesseract test)
 make lint        # ruff + mypy --strict
+make web         # the web app on http://localhost:3000 (Next.js; see apps/web/README.md)
 
 # Ingest a tender PDF
 curl -F file=@tests/fixtures/text_tender.pdf localhost:8000/tenders/upload
@@ -84,6 +85,7 @@ Port taken? Set `POSTGRES_PORT=5433` (etc.) in `.env` and update `DATABASE_URL`.
 apps/api/        FastAPI app (main.py; routes/: tenders, analyses + SSE, matching, companies,
                  health; presenters.py: labels and headlines the web app shows)
 apps/worker/     Celery app, tasks (ingest, fetch, advance_analysis, matching, digests), beat schedule
+apps/web/        Next.js + Tailwind web app; API types generated from openapi.json
 core/            settings, object storage, embeddings, task queue, event bus (each behind an interface)
 db/              SQLAlchemy models, async session, Alembic migrations
 ingestion/
