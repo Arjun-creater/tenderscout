@@ -3,7 +3,8 @@
 POST /matching/runs                 run matching for a company now (202)
 GET  /matching/runs                 recent runs: funnel counts, tokens, cost, baseline
 GET  /matching/savings              totals: actual vs no-filter baseline
-GET  /companies/{id}/matches        a company's scored matches, best first
+GET  /companies/{id}/matches        a company's scored matches, best first, each with the
+                                    eligibility chip from its latest analysis (if any)
 """
 
 import uuid
@@ -17,8 +18,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.match_cost import saved_fraction
+from apps.api.presenters import Eligibility, eligibility
 from core.tasks import TaskQueue, get_task_queue
-from db.models import Company, Match, MatchRun, Tender
+from db.models import Analysis, Company, Match, MatchRun, Tender
+from db.models.enums import TenderSource, TenderStatus
 from db.session import get_sessions
 
 router = APIRouter(tags=["matching"])
@@ -84,9 +87,12 @@ class Savings(BaseModel):
 
 class MatchView(BaseModel):
     tender_id: uuid.UUID
+    source: TenderSource
     source_ref: str
     title: str
     organization: str | None
+    location: str | None
+    tender_status: TenderStatus
     bid_deadline: datetime | None
     value_estimate: Decimal | None
     embedding_score: float | None
@@ -94,6 +100,8 @@ class MatchView(BaseModel):
     reason: str | None
     concerns: list[str]
     notified_at: datetime | None
+    created_at: datetime
+    eligibility: Eligibility
 
 
 @router.post("/matching/runs", status_code=status.HTTP_202_ACCEPTED)
@@ -173,12 +181,29 @@ async def company_matches(
             .order_by(Match.llm_score.desc().nulls_last(), Match.embedding_score.desc())
             .limit(limit)
         )
+        pairs = rows.all()
+        # Latest analysis per tender, for the eligibility chip (one query).
+        latest: dict[uuid.UUID, Analysis] = {}
+        if pairs:
+            analyses = await s.scalars(
+                select(Analysis)
+                .where(
+                    Analysis.company_id == company_id,
+                    Analysis.tender_id.in_([t.id for _, t in pairs]),
+                )
+                .order_by(Analysis.created_at.desc())
+            )
+            for a in analyses:
+                latest.setdefault(a.tender_id, a)
         return [
             MatchView(
                 tender_id=t.id,
+                source=t.source,
                 source_ref=t.source_ref,
                 title=t.title,
                 organization=t.organization,
+                location=t.location,
+                tender_status=t.status,
                 bid_deadline=t.bid_deadline,
                 value_estimate=t.value_estimate,
                 embedding_score=m.embedding_score,
@@ -186,6 +211,8 @@ async def company_matches(
                 reason=m.llm_reason,
                 concerns=list(m.concerns or []),
                 notified_at=m.notified_at,
+                created_at=m.created_at,
+                eligibility=eligibility(latest.get(t.id)),
             )
-            for m, t in rows.all()
+            for m, t in pairs
         ]

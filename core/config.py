@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     digest_min_score: int = 60  # LLM rerank score needed to be notified
     digest_max_items: int = 10
     app_base_url: str = "http://localhost:3000"  # links in the digest (the web app)
+    # Origins allowed to call the API from a browser (comma-separated).
+    web_origins: str = "http://localhost:3000"
     telegram_bot_token: SecretStr | None = None
     smtp_host: str | None = None  # unset: email digests are skipped
     smtp_port: int = 587

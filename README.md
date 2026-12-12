@@ -54,6 +54,12 @@ make match-report    # funnel, tokens and cost saved per run
 make digest          # send new matches; dev email lands in Mailpit (localhost:8025)
 ```
 
+The web app's API (Phase 7, see http://localhost:8000/docs):
+- `GET/PATCH /companies/{id}`: the profile and matching preferences.
+- `GET/POST /companies/{id}/documents` (upload / replace) and `GET /companies/{id}/projects`.
+- `GET /companies/{id}/dashboard`, `/activity` and `/analyses`.
+- `GET /tenders?q=`, `GET /tenders/{id}`, and `GET /tenders/{id}/documents/{doc}/file#page=N`.
+
 The first `make up` downloads the bge-m3 model (~2.3 GB) into a volume; the
 worker waits for the embedder to be healthy. Give Docker **at least 8 GB of
 RAM**: the CPU embedder holds ~5.5–6 GB (fp32 weights plus ONNX's memory
@@ -75,7 +81,8 @@ Port taken? Set `POSTGRES_PORT=5433` (etc.) in `.env` and update `DATABASE_URL`.
 ## Layout
 
 ```
-apps/api/        FastAPI app (main.py, routes/: tenders, analyses + SSE, health checks)
+apps/api/        FastAPI app (main.py; routes/: tenders, analyses + SSE, matching, companies,
+                 health; presenters.py: labels and headlines the web app shows)
 apps/worker/     Celery app, tasks (ingest, fetch, advance_analysis, matching, digests), beat schedule
 core/            settings, object storage, embeddings, task queue, event bus (each behind an interface)
 db/              SQLAlchemy models, async session, Alembic migrations

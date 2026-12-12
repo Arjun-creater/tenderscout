@@ -5,8 +5,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-from apps.api.routes import analyses, health, matching, tenders
+from apps.api.routes import analyses, companies, health, matching, tenders
 from core.config import get_settings
 from core.events import get_event_bus
 from db.session import get_engine
@@ -24,11 +25,21 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     # App factory: tests build a fresh app and override dependencies on it.
     logging.basicConfig(level=get_settings().log_level)
+    settings = get_settings()
     app = FastAPI(title="TenderScout API", version="0.1.0", lifespan=lifespan)
+    # The web app (Next.js) calls the API from the browser, including the SSE
+    # stream, so its origin must be allowed. Only that origin: no wildcard.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[o.strip() for o in settings.web_origins.split(",") if o.strip()],
+        allow_methods=["GET", "POST", "PATCH"],
+        allow_headers=["Content-Type", "Last-Event-ID"],
+    )
     app.include_router(health.router)
     app.include_router(tenders.router)
     app.include_router(analyses.router)
     app.include_router(matching.router)
+    app.include_router(companies.router)
     return app
 
 

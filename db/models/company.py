@@ -25,6 +25,9 @@ class Company(IdMixin, TimestampMixin, Base):
     __tablename__ = "companies"
 
     name: Mapped[str] = mapped_column(String(255))
+    # Who the web app greets until Phase 8 adds user accounts.
+    contact_name: Mapped[str | None] = mapped_column(String(255))
+    founded_year: Mapped[int | None]
     gstin: Mapped[str | None] = mapped_column(String(15), unique=True)
     pan: Mapped[str | None] = mapped_column(String(10))
     udyam_no: Mapped[str | None] = mapped_column(String(32))
@@ -43,6 +46,10 @@ class Company(IdMixin, TimestampMixin, Base):
     keywords: Mapped[list[str]] = mapped_column(
         ARRAY(String(64)), default=list, server_default="{}"
     )
+    # Matching preferences (INR). Null: no minimum, and the maximum defaults
+    # to MATCH_MAX_VALUE_MULTIPLE x average turnover. Unpriced tenders always pass.
+    min_tender_value: Mapped[Decimal | None] = mapped_column(Money)
+    max_tender_value: Mapped[Decimal | None] = mapped_column(Money)
     # Embedding of a text summary of the profile; used by the matching graph.
     profile_embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
     # Where the daily digest of new matches goes (either may be empty).
@@ -67,6 +74,7 @@ class CompanyDocument(IdMixin, TimestampMixin, Base):
     )
     doc_type: Mapped[CompanyDocType] = mapped_column(str_enum(CompanyDocType, "company_doc_type"))
     title: Mapped[str] = mapped_column(String(255))
+    issued_by: Mapped[str | None] = mapped_column(String(255))
     file_key: Mapped[str] = mapped_column(String(512))  # MinIO object key
     issued_on: Mapped[date | None]
     # Expired certificates are a top reason for rejection; checkers compare

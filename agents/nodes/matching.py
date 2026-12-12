@@ -68,8 +68,11 @@ async def load_company(state: MatchState, runtime: Runtime[MatchContext]) -> dic
         "profile_text": profile_text(profile, projects.projects),
         "company_card": company_card(profile, projects.projects),
         "states": profile.operating_states,
-        # No turnover on record: don't guess a ceiling, let similarity decide.
-        "max_value": avg * Decimal(ctx.max_value_multiple) if avg else None,
+        # The company's own range wins. Otherwise cap at a multiple of turnover;
+        # with no turnover on record, don't guess a ceiling, let similarity decide.
+        "min_value": profile.min_tender_value,
+        "max_value": profile.max_tender_value
+        or (avg * Decimal(ctx.max_value_multiple) if avg else None),
         "exclude_tender_ids": history.scored_tender_ids,
     }
 
@@ -81,6 +84,7 @@ async def screen(state: MatchState, runtime: Runtime[MatchContext]) -> dict[str,
         node="screen",
         states=state.get("states", []),
         max_value=state.get("max_value"),
+        min_value=state.get("min_value"),
         min_days_to_deadline=ctx.min_days_to_deadline,
         exclude_tender_ids=state.get("exclude_tender_ids", []),
         min_similarity=ctx.min_similarity,

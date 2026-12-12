@@ -103,6 +103,8 @@ def create_server(deps: ServerDeps) -> MCPServer:
             turnover_years_used=[y.financial_year for y in latest],
             turnover_note=note,
             net_worth=company.net_worth,
+            min_tender_value=company.min_tender_value,
+            max_tender_value=company.max_tender_value,
             document_count=doc_count,
             past_project_count=project_count,
             open_flag_count=flags,

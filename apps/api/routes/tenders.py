@@ -7,9 +7,11 @@ reach us this way, so it gets the same dedup and pipeline as fetched tenders.
 import hashlib
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from pathlib import PurePath
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -19,7 +21,7 @@ from core.config import get_settings
 from core.storage import ObjectStore, get_object_store, tender_document_key
 from core.tasks import TaskQueue, get_task_queue
 from db.models import Tender, TenderChunk, TenderDocument
-from db.models.enums import ParseStatus, TenderDocKind, TenderSource
+from db.models.enums import ParseStatus, TenderDocKind, TenderSource, TenderStatus
 from db.session import get_session
 
 router = APIRouter(prefix="/tenders", tags=["tenders"])
@@ -220,4 +222,124 @@ async def document_status(
         page_count=doc.page_count,
         ocr_page_count=doc.ocr_page_count,
         chunk_count=chunk_count or 0,
+    )
+
+
+# --- reading tenders (the web app) -----------------------------------------------------
+
+
+class TenderDocumentView(BaseModel):
+    id: uuid.UUID
+    kind: TenderDocKind
+    filename: str
+    page_count: int | None
+    ocr_page_count: int | None
+    parse_status: ParseStatus
+
+
+class TenderView(BaseModel):
+    id: uuid.UUID
+    source: TenderSource
+    source_ref: str
+    source_url: str | None
+    title: str
+    organization: str | None
+    category: str | None
+    location: str | None
+    value_estimate: Decimal | None
+    emd_amount: Decimal | None
+    published_at: datetime | None
+    bid_deadline: datetime | None
+    status: TenderStatus
+    documents: list[TenderDocumentView] = []
+
+
+def _tender_view(t: Tender, docs: list[TenderDocument] | None = None) -> TenderView:
+    return TenderView(
+        id=t.id,
+        source=t.source,
+        source_ref=t.source_ref,
+        source_url=t.source_url,
+        title=t.title,
+        organization=t.organization,
+        category=t.category,
+        location=t.location,
+        value_estimate=t.value_estimate,
+        emd_amount=t.emd_amount,
+        published_at=t.published_at,
+        bid_deadline=t.bid_deadline,
+        status=t.status,
+        documents=[
+            TenderDocumentView(
+                id=d.id,
+                kind=d.kind,
+                filename=d.filename,
+                page_count=d.page_count,
+                ocr_page_count=d.ocr_page_count,
+                parse_status=d.parse_status,
+            )
+            for d in sorted(docs or [], key=lambda d: d.created_at)
+        ],
+    )
+
+
+@router.get("", response_model=list[TenderView])
+async def search_tenders(
+    q: Annotated[str, Query(max_length=200)] = "",
+    tender_status: Annotated[TenderStatus | None, Query(alias="status")] = TenderStatus.OPEN,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    session: AsyncSession = Depends(get_session),
+) -> list[TenderView]:
+    """Keyword search over the listing (title, organisation, category,
+    location, reference): every word must appear somewhere. Matching, not
+    this, is where semantic search happens."""
+    haystack = func.concat_ws(
+        " ", Tender.title, Tender.organization, Tender.category, Tender.location, Tender.source_ref
+    )
+    stmt = select(Tender)
+    if tender_status is not None:
+        stmt = stmt.where(Tender.status == tender_status)
+    for word in q.split()[:10]:
+        # Escape LIKE wildcards so "%" in a query is a literal character.
+        escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        stmt = stmt.where(haystack.ilike(f"%{escaped}%", escape="\\"))
+    stmt = stmt.order_by(Tender.bid_deadline.asc().nulls_last(), Tender.title).limit(limit)
+    return [_tender_view(t) for t in await session.scalars(stmt)]
+
+
+@router.get("/{tender_id}", response_model=TenderView)
+async def get_tender(
+    tender_id: uuid.UUID, session: AsyncSession = Depends(get_session)
+) -> TenderView:
+    tender = await session.get(Tender, tender_id)
+    if tender is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "tender not found")
+    docs = list(
+        await session.scalars(select(TenderDocument).where(TenderDocument.tender_id == tender_id))
+    )
+    return _tender_view(tender, docs)
+
+
+@router.get("/{tender_id}/documents/{document_id}/file")
+async def document_file(
+    tender_id: uuid.UUID,
+    document_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    store: ObjectStore = Depends(get_object_store),
+) -> Response:
+    """The tender PDF, served inline so a browser opens it. Citations link
+    here with `#page=N`, which PDF viewers jump to."""
+    doc = await session.get(TenderDocument, document_id)
+    if doc is None or doc.tender_id != tender_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    if not await store.exists(doc.file_key):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "the PDF for this document is not stored")
+    safe_name = doc.filename.replace('"', "").replace("\r", "").replace("\n", "")
+    return Response(
+        await store.get(doc.file_key),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )

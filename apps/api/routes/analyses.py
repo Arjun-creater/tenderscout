@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.runner import create_analysis
 from agents.state import HumanInput
+from apps.api.presenters import headline
 from core.config import get_settings, llm_model
 from core.events import TERMINAL_EVENTS, EventBus, get_event_bus
 from core.tasks import TaskQueue, get_task_queue
@@ -107,6 +108,9 @@ class AnalysisView(BaseModel):
     error: str | None
     created_at: datetime
     updated_at: datetime
+    headline: str | None = Field(
+        default=None, description="What to do, in one line (apps/api/presenters.py)."
+    )
 
 
 def _events_url(analysis_id: uuid.UUID) -> str:
@@ -159,7 +163,7 @@ async def get_analysis(analysis_id: uuid.UUID, sessions: Sessions) -> AnalysisVi
         row = await s.get(Analysis, analysis_id)
     if row is None:
         raise _not_found(analysis_id)
-    return AnalysisView.model_validate(row)
+    return AnalysisView.model_validate(row).model_copy(update={"headline": headline(row)})
 
 
 async def _accept_input(

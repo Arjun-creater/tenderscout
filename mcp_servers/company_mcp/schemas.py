@@ -36,6 +36,12 @@ class CompanyProfile(BaseModel):
         description="Set when fewer than 3 years are on record, so the average is weaker evidence."
     )
     net_worth: Decimal | None = Field(description="INR")
+    min_tender_value: Decimal | None = Field(
+        default=None, description="Matching preference, INR: smallest tender worth seeing."
+    )
+    max_tender_value: Decimal | None = Field(
+        default=None, description="Matching preference, INR: largest tender worth seeing."
+    )
     document_count: int
     past_project_count: int
     open_flag_count: int = Field(description="Documents flagged as missing and not yet resolved.")

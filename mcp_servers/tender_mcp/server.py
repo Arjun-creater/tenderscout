@@ -281,6 +281,9 @@ def create_server(deps: ServerDeps) -> MCPServer:
         ] = [],  # noqa: B006  (pydantic copies defaults; this is the tool's JSON schema default)
         max_value: Annotated[Decimal | None, Field(ge=0, description="INR")] = None,
         min_days_to_deadline: Annotated[int, Field(ge=0, le=60)] = 3,
+        min_value: Annotated[
+            Decimal | None, Field(ge=0, description="INR; unpriced tenders still pass.")
+        ] = None,
         exclude_tender_ids: Annotated[
             list[uuid.UUID], Field(max_length=5000, description="Already scored: skip.")
         ] = [],  # noqa: B006
@@ -307,7 +310,7 @@ def create_server(deps: ServerDeps) -> MCPServer:
                 None,
                 now + timedelta(days=min_days_to_deadline),
                 None,
-                None,
+                min_value,
                 max_value,
                 keep_unpriced=True,
             )
@@ -353,7 +356,10 @@ def _tender_filters(
     if deadline_before:
         stmt = stmt.where(Tender.bid_deadline <= deadline_before)
     if min_value is not None:
-        stmt = stmt.where(Tender.value_estimate >= min_value)
+        at_least = Tender.value_estimate >= min_value
+        stmt = stmt.where(
+            or_(Tender.value_estimate.is_(None), at_least) if keep_unpriced else at_least
+        )
     if max_value is not None:
         within = Tender.value_estimate <= max_value
         # Many listings publish no value: unknown is not "too big".

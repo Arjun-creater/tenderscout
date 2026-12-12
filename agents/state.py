@@ -307,6 +307,7 @@ class MatchState(TypedDict, total=False):
     company_card: str  # what the reranker sees about the company
     states: list[str]
     max_value: Decimal | None
+    min_value: Decimal | None
     exclude_tender_ids: list[uuid.UUID]
     # screen (the cheap stages, via tender-mcp)
     screen: ScreenResult
