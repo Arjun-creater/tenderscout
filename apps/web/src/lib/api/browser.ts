@@ -2,7 +2,9 @@
 import createClient from "openapi-fetch";
 import type { paths } from "../api-schema";
 
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Same origin: next.config.ts rewrites /api/* to the API, so the session
+// cookie is sent with each call (see lib/session.ts).
+export const API_BASE = "/api";
 
 export const browserApi = createClient<paths>({ baseUrl: API_BASE });
 

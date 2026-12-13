@@ -17,7 +17,7 @@ EXPIRING_WITHIN_DAYS = 60  # a certificate this close to expiry needs renewing n
 
 DocStatus = Literal["valid", "expiring", "expired", "no_expiry"]
 
-PdfStatus = Literal["none", "available", "processing", "parsed", "failed"]
+PdfStatus = Literal["none", "available", "processing", "parsed", "rejected", "failed"]
 
 
 def pdf_status(
@@ -28,12 +28,16 @@ def pdf_status(
     "available": no PDF stored yet, but the portal serves it publicly (GeM), so
     the analysis downloads it first. "none": the person must attach it (the
     portal wants a login or CAPTCHA, or the tender has no document link).
+    "rejected": the uploaded PDF didn't look like a tender (ingestion/tender_check.py);
+    the uploader can override it.
     """
     statuses = {ParseStatus(s) for s in parse_statuses}
     if ParseStatus.PARSED in statuses:
         return "parsed"
     if statuses & {ParseStatus.PENDING, ParseStatus.PROCESSING}:
         return "processing"
+    if ParseStatus.REJECTED in statuses:
+        return "rejected"
     if ParseStatus.FAILED in statuses:
         return "failed"
     return "available" if downloadable else "none"

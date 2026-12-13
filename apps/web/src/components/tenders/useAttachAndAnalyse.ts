@@ -5,7 +5,8 @@
 // PDF: portals behind a CAPTCHA, a failed download, an unreadable PDF.
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { analyseUploaded, attachTenderPdf } from "@/lib/api/actions";
+import { analyseUploaded, attachTenderPdf, NotATenderError } from "@/lib/api/actions";
+import type { Rejected } from "./NotATender";
 
 export type AttachStep = "idle" | "uploading" | "reading" | "starting";
 
@@ -20,9 +21,12 @@ export function useAttachAndAnalyse(tenderId: string, companyId: string) {
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<AttachStep>("idle");
   const [error, setError] = useState<string | null>(null);
+  // The attached PDF didn't look like a tender: the caller shows NotATender.
+  const [rejected, setRejected] = useState<Rejected | null>(null);
 
   async function attach(file: File) {
     setError(null);
+    setRejected(null);
     try {
       setStep("uploading");
       const up = await attachTenderPdf(tenderId, file);
@@ -32,7 +36,11 @@ export function useAttachAndAnalyse(tenderId: string, companyId: string) {
       });
       router.push(`/analyses/${id}`);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof NotATenderError) {
+        setRejected({ tenderId: e.tenderId, documentId: e.documentId, reason: e.message });
+      } else {
+        setError((e as Error).message);
+      }
       setStep("idle");
     }
   }
@@ -51,5 +59,14 @@ export function useAttachAndAnalyse(tenderId: string, companyId: string) {
     },
   };
 
-  return { step, error, setError, setStep, inputProps, pick: () => input.current?.click() };
+  return {
+    step,
+    error,
+    setError,
+    setStep,
+    rejected,
+    setRejected,
+    inputProps,
+    pick: () => input.current?.click(),
+  };
 }

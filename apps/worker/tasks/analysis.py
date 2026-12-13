@@ -122,3 +122,20 @@ async def _advance(analysis_id: uuid.UUID, human: HumanInput | None) -> str:
 def advance_analysis_task(analysis_id: str, human: dict[str, Any] | None = None) -> str:
     parsed = HumanInput.model_validate(human) if human is not None else None
     return asyncio.run(_advance(uuid.UUID(analysis_id), parsed))
+
+
+async def _forget(thread_ids: list[str]) -> None:
+    settings = get_settings()
+    async with postgres_checkpointer(
+        checkpoint_db_url(settings), settings.checkpoint_schema
+    ) as saver:
+        for thread_id in thread_ids:
+            await saver.adelete_thread(thread_id)
+
+
+# After a tender is deleted: its analyses are gone from our tables (FK cascade),
+# but their checkpoints live in LangGraph's own schema and still hold the text.
+@celery_app.task(name="forget_threads", autoretry_for=(Exception,), max_retries=3)
+def forget_threads_task(thread_ids: list[str]) -> int:
+    asyncio.run(_forget(thread_ids))
+    return len(thread_ids)

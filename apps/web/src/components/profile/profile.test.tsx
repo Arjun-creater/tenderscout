@@ -86,10 +86,65 @@ describe("BusinessDetails", () => {
 
   it("rejects a founded year that isn't a year, without calling the API", async () => {
     render(<BusinessDetails c={company()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Edit contact" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
     type("Founded", "20x1");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/year like 2011/);
+    expect(api.updateCompany).not.toHaveBeenCalled();
+  });
+
+  it("fills in an empty profile: identity, category, state, net worth and turnover", async () => {
+    const empty = company({
+      gstin: null,
+      pan: null,
+      udyam_no: null,
+      msme_category: null,
+      state: null,
+      net_worth: null,
+      annual_turnover: [],
+    });
+    render(<BusinessDetails c={empty} />);
+    expect(screen.getByText("Not added yet.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+    type("GSTIN", "07abcde1234f1z5"); // lower case is fine: it's upper-cased
+    type("PAN", "ABCDE1234F");
+    type("Udyam number", "UDYAM-DL-07-0012345");
+    type("MSME category", "micro");
+    type("Registered in", "Delhi");
+    type(/^Net worth/, "45");
+    fireEvent.click(screen.getByRole("button", { name: "Add a year" }));
+    fireEvent.change(screen.getByLabelText("Financial year, row 1"), { target: { value: "2024-25" } });
+    fireEvent.change(screen.getByLabelText("Turnover in lakh, 2024-25"), { target: { value: "61" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(api.updateCompany).toHaveBeenCalledWith("c1", {
+      gstin: "07ABCDE1234F1Z5",
+      pan: "ABCDE1234F",
+      udyam_no: "UDYAM-DL-07-0012345",
+      msme_category: "micro",
+      state: "Delhi",
+      net_worth: 4_500_000,
+      annual_turnover: [{ financial_year: "2024-25", turnover: 6_100_000 }],
+    });
+  });
+
+  it("removes a turnover year and sends only that change", async () => {
+    render(<BusinessDetails c={company()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove 2023-24" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(api.updateCompany).toHaveBeenCalledWith("c1", {
+      annual_turnover: [{ financial_year: "2024-25", turnover: 6_100_000 }],
+    });
+  });
+
+  it("stops a PAN that doesn't match the GSTIN", async () => {
+    render(<BusinessDetails c={company()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+    type("PAN", "ZZZZZ9999Z");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/match characters 3 to 12/);
     expect(api.updateCompany).not.toHaveBeenCalled();
   });
 });

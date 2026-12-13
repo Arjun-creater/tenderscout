@@ -9,6 +9,9 @@
 //   downloads and reads it as the first step.
 // - "none" / "failed": we can't fetch it (CAPTCHA portal, no link, unreadable)
 //   → Attach PDF: the person attaches the copy they downloaded.
+// - "rejected": the PDF someone uploaded didn't look like a tender. Its
+//   uploader sees why, with "Analyse anyway" / "Delete upload" (NotATender);
+//   anyone else can attach the right PDF.
 import { Paperclip } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -16,6 +19,7 @@ import { Button, ButtonLink } from "@/components/ui";
 import { startAnalysis } from "@/lib/api/actions";
 import type { MatchView } from "@/lib/api/types";
 import { attachHint, sourceLabel } from "@/lib/tenders";
+import { NotATender, type Rejected } from "./NotATender";
 import { ATTACH_LABEL, useAttachAndAnalyse } from "./useAttachAndAnalyse";
 
 export type PdfStatus = MatchView["pdf_status"];
@@ -26,6 +30,8 @@ export function AnalyseButton({
   analysisId,
   pdfStatus,
   source,
+  rejected,
+  ownTender = false,
 }: {
   tenderId: string;
   companyId: string;
@@ -33,6 +39,10 @@ export function AnalyseButton({
   analysisId?: string | null;
   pdfStatus: PdfStatus;
   source: string;
+  /** The person's own rejected PDF on this tender, if there is one. */
+  rejected?: Rejected | null;
+  /** The tender is the person's own upload. */
+  ownTender?: boolean;
 }) {
   const router = useRouter();
   const attach = useAttachAndAnalyse(tenderId, companyId);
@@ -47,7 +57,19 @@ export function AnalyseButton({
     );
   }
 
-  if (pdfStatus === "none" || pdfStatus === "failed") {
+  const shown = attach.rejected ?? rejected;
+  if (shown) {
+    return (
+      <NotATender
+        rejected={shown}
+        companyId={companyId}
+        ownTender={ownTender && shown.tenderId === tenderId && !attach.rejected}
+        onDeleted={() => attach.setRejected(null)}
+      />
+    );
+  }
+
+  if (pdfStatus === "none" || pdfStatus === "failed" || pdfStatus === "rejected") {
     const busy = attach.step !== "idle";
     return (
       <div className="flex flex-col items-start gap-1">

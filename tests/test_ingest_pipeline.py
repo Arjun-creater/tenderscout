@@ -3,13 +3,14 @@
 import uuid
 from collections.abc import Callable
 
+import pymupdf
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.embeddings import FakeEmbedder
 from core.storage import InMemoryObjectStore, tender_document_key
-from db.models import Tender, TenderChunk, TenderDocument
+from db.models import Company, Tender, TenderChunk, TenderDocument
 from db.models.enums import ChunkKind, ParseStatus, TenderSource
 from ingestion.parsing.ocr import FakeOcr
 from ingestion.pipeline import DocumentNotFoundError, ingest_document
@@ -19,19 +20,53 @@ pytestmark = pytest.mark.db
 Sessions = async_sessionmaker[AsyncSession]
 
 
-async def _stored_doc(sessions: Sessions, store: InMemoryObjectStore, pdf: bytes) -> uuid.UUID:
+async def _stored_doc(
+    sessions: Sessions,
+    store: InMemoryObjectStore,
+    pdf: bytes,
+    *,
+    uploaded: bool = False,
+    skip_check: bool = False,
+) -> uuid.UUID:
+    """A stored document. uploaded=True: a person uploaded it (so it is checked
+    to look like a tender); otherwise it came from a portal."""
     tender_id, doc_id = uuid.uuid4(), uuid.uuid4()
     key = tender_document_key(tender_id, doc_id)
     await store.put(key, pdf)
     async with sessions() as s, s.begin():
+        company_id = None
+        if uploaded:
+            company = Company(name="Uploader")
+            s.add(company)
+            await s.flush()
+            company_id = company.id
         s.add(Tender(id=tender_id, source=TenderSource.MANUAL, source_ref=str(doc_id), title="t"))
         await s.flush()
         s.add(
             TenderDocument(
-                id=doc_id, tender_id=tender_id, filename="t.pdf", file_key=key, sha256="0" * 64
+                id=doc_id,
+                tender_id=tender_id,
+                filename="t.pdf",
+                file_key=key,
+                sha256="0" * 64,
+                uploaded_by_company_id=company_id,
+                skip_tender_check=skip_check,
             )
         )
     return doc_id
+
+
+def _resume_pdf() -> bytes:
+    """A real PDF with a text layer that is plainly not a tender."""
+    doc = pymupdf.open()  # type: ignore[no-untyped-call]  # pymupdf's no-arg overload is untyped
+    page = doc.new_page()
+    page.insert_textbox(
+        pymupdf.Rect(56, 56, 540, 700),  # type: ignore[no-untyped-call]
+        "Curriculum Vitae\n\nPriya Nair, Data Analyst\n\nExperience: 4 years of reporting "
+        "and dashboards.\n\nEducation: M.Sc. Statistics.\n\nSkills: SQL, Excel, Python.",
+        fontsize=11,
+    )
+    return bytes(doc.tobytes())  # type: ignore[no-untyped-call]
 
 
 async def _chunks(sessions: Sessions, doc_id: uuid.UUID) -> list[TenderChunk]:
@@ -159,3 +194,55 @@ async def test_unknown_document_raises(
 ) -> None:
     with pytest.raises(DocumentNotFoundError):
         await ingest_document(sessions, uuid.uuid4(), store, embedder, FakeOcr())
+
+
+# --- the tender check (Phase 12c) ------------------------------------------------------
+
+
+async def test_uploaded_non_tender_is_rejected_before_embedding(
+    sessions: Sessions, store: InMemoryObjectStore, embedder: FakeEmbedder
+) -> None:
+    doc_id = await _stored_doc(sessions, store, _resume_pdf(), uploaded=True)
+
+    result = await ingest_document(sessions, doc_id, store, embedder, FakeOcr())
+
+    assert result.status is ParseStatus.REJECTED
+    assert embedder.calls == []  # a stray PDF costs no embedding
+    assert await _chunks(sessions, doc_id) == []
+    async with sessions() as s:
+        doc = await s.get_one(TenderDocument, doc_id)
+    assert doc.parse_status is ParseStatus.REJECTED
+    assert doc.page_count == 1
+    assert doc.parse_error is not None
+    assert "doesn't look like a tender" in doc.parse_error
+
+
+async def test_analyse_anyway_skips_the_check(
+    sessions: Sessions, store: InMemoryObjectStore, embedder: FakeEmbedder
+) -> None:
+    doc_id = await _stored_doc(sessions, store, _resume_pdf(), uploaded=True, skip_check=True)
+
+    result = await ingest_document(sessions, doc_id, store, embedder, FakeOcr())
+
+    assert result.status is ParseStatus.PARSED
+    assert result.chunk_count > 0
+
+
+async def test_uploaded_real_tender_passes(
+    sessions: Sessions,
+    store: InMemoryObjectStore,
+    embedder: FakeEmbedder,
+    fixture_pdf: Callable[[str], bytes],
+) -> None:
+    doc_id = await _stored_doc(sessions, store, fixture_pdf("text_tender.pdf"), uploaded=True)
+    result = await ingest_document(sessions, doc_id, store, embedder, FakeOcr())
+    assert result.status is ParseStatus.PARSED
+
+
+async def test_portal_documents_are_not_checked(
+    sessions: Sessions, store: InMemoryObjectStore, embedder: FakeEmbedder
+) -> None:
+    # No uploader: the PDF came from the portal itself, which is the official copy.
+    doc_id = await _stored_doc(sessions, store, _resume_pdf())
+    result = await ingest_document(sessions, doc_id, store, embedder, FakeOcr())
+    assert result.status is ParseStatus.PARSED

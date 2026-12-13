@@ -55,6 +55,112 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### Private uploads, the tender check, delete (Phase 12c)
+
+- **Why:** with accounts, anyone could upload any PDF, and every upload was
+  visible to every company. A resume was uploaded, embedded and analysed,
+  and other accounts could see it.
+- **Uploads are private.** `tenders.owner_company_id` (migration 0009) is set
+  on upload; NULL means a fetched, public notice. One rule, `visible_tenders()`
+  in apps/api/auth.py, is applied by every tender route and when an analysis
+  starts. Someone else's upload is a 404, never a 403, so ids can't be probed.
+  The upload key is `{sha256}:{company}`: re-uploading your own file is still
+  a duplicate, and another company gets its own private copy.
+- **MCP search and matching see public tenders only.** tender-mcp has no idea
+  who is asking, so it never lists an upload; the owner analyses it directly.
+  `get_tender` by id still works, because the API has checked ownership first.
+- **"Does this look like a tender?"** (ingestion/tender_check.py) runs after
+  the text is read and before anything is embedded, so a stray PDF costs no
+  embedding or LLM call. Words are grouped by what they show (a notice to
+  bidders, EMD / bid security, eligibility, submission dates, procurement
+  terms, plus amendment / item schedule for follow-up documents). It counts
+  groups, not words: a main document needs the notice plus 3 groups, and a
+  corrigendum, annexure or BoQ needs 2. Hindi terms count too.
+  All 50 eval PDFs and 4 fixtures pass (with OCR); the uploaded resume
+  matched nothing. No LLM is used, so it's free, instant and reproducible.
+- **The person has the last word.** A failed check marks the document
+  `rejected` (a new parse status) with the reason. The uploader can choose
+  "Analyse anyway", which sets `skip_tender_check` and re-reads the PDF; that
+  choice is audited. Only uploads are checked: a PDF served by the portal
+  itself is the official copy.
+- **Delete** (owner only) removes the tender with its PDFs, chunks,
+  embeddings, analyses, matches and flags. A SQL `DELETE` lets the
+  `ON DELETE CASCADE` keys do the work (the ORM would try to null them).
+  Files are removed after the commit: at worst an orphan file, never a row
+  pointing at a missing one. LangGraph checkpoints live in their own schema
+  and hold the analysed text, so a worker task (`forget_threads`) deletes
+  those threads. `audit_log` keeps its rows (analysis link set to NULL): it's
+  the record of what the agents did, and it stores summaries, not the
+  document. A single rejected or unreadable attachment can be removed on its
+  own; a parsed one may be cited by analyses, so it can't.
+- **20 uploads per company per rolling 24 hours** (`MAX_UPLOADS_PER_DAY`),
+  counted from `tender_documents.uploaded_by_company_id`, so there's no extra
+  table. OCR and embedding are the expensive part, and this bounds them.
+  Re-uploading a file you already have isn't counted.
+- **Existing data:** tenders uploaded before 0009 have no owner, so they stay
+  public. The migration can't tell who uploaded them.
+
+### Editable business details (Phase 12b)
+
+- **Why:** identity numbers, MSME category, state, net worth and turnover
+  were read-only (meant for an admin), and only `make seed` filled them. With
+  self-signup nobody could, so turnover rules all came out "check manually"
+  and MSE waivers never applied.
+- **Declared, then proven.** The person types what they declare; the
+  checkers still want the evidence: a CA certificate or balance sheet for
+  turnover, a valid Udyam certificate for a waiver. Typing a number doesn't
+  make it proof.
+- **Validation, the same in the API and the form:** GSTIN, PAN and Udyam
+  formats; the PAN must equal characters 3 to 12 of the GSTIN; financial
+  years like 2024-25 (April-March), each once; a state from the 36 states
+  and UTs (apps/api/india.py and apps/web/src/lib/india.ts, kept equal by a
+  test). A GSTIN already on another company is a 409.
+- **Audit:** each change writes a `profile.update` row with
+  `{field: {from, to}}`, the user, and identity numbers masked. The dashboard's
+  activity feed shows "Company profile updated: turnover, GSTIN".
+- **Turnover** keeps its stored shape (`{"2024-25": "6100000.00"}`), so the
+  checkers and company-mcp read it unchanged; a PATCH replaces all years.
+
+### Accounts: log in, sign up, password reset (Phase 12a)
+
+- **Before:** no accounts; the web app showed the first company to anyone.
+- **Tables** (migration 0008): `users` (one company each), `user_sessions`,
+  `password_resets`. Rules in apps/api/accounts.py, HTTP in
+  apps/api/routes/auth.py, the "who is asking" dependency in apps/api/auth.py.
+- **Passwords: argon2id** (argon2-cffi defaults): slow and memory-hard, so a
+  stolen hash is costly to guess; old hashes are upgraded at the next login.
+- **Server-side sessions, not JWTs.** A token is 32 random bytes; the database
+  keeps SHA-256(token). Logout deletes the row and takes effect at once; a
+  password reset deletes every session ("log out everywhere"). A JWT can't be
+  revoked before it expires without a blocklist, which is a session table anyway.
+- **No account enumeration.** Login gives one message for a wrong email or a
+  wrong password, and an unknown email still runs an argon2 verify so the
+  timing matches. Reset always answers 202 and sends the email after the
+  response. (Signup does say "already exists": unavoidable without email
+  verification.)
+- **Lockout:** 10 wrong passwords in a row lock the account for 15 minutes.
+  Per-account, in the database; a per-IP limiter (Redis) is future work.
+- **Cookie and same origin.** The web app's Server Actions put the token in
+  an httpOnly, SameSite=Lax cookie. Browser calls go to `/api/*` on the web
+  origin, which next.config.ts rewrites to FastAPI, so the cookie goes with
+  them (SSE included, checked: events stream through unbuffered). Server
+  Components forward the token as a Bearer header. httpOnly keeps it from
+  XSS; Lax stops other sites sending it with a POST (CSRF).
+- **Route guard:** `src/proxy.ts` (Next.js 16's name for middleware) only
+  checks that the cookie exists and redirects to /login with `?next=`. It
+  never calls the API; the API checks every request, and a stale cookie is
+  sent to /login by `currentUser()`. `safeNext` rejects `//host` and
+  absolute URLs (no open redirect).
+- **Ownership:** `OwnCompany` / `OwnAnalysis` dependencies. Another company's
+  id is a 404, not a 403, so ids can't be probed. Tenders are public notices:
+  any logged-in user can list them.
+- **Password reset** reuses the digest's SMTP sender (Mailpit in dev). The
+  link works once, for 30 minutes. The reset link is never logged.
+- **Existing data:** `make create-user` attaches a login to an existing
+  company; the password is typed at a prompt, never in code or `.env`.
+- Not built yet: email verification at signup, mobile OTP login, per-IP rate
+  limits, several users per company, Terms/Privacy pages.
+
 ### Model fallback chain and Groq (Phase 11a)
 
 - **Why.** On Gemini's free tier, a spent quota stopped every analysis with

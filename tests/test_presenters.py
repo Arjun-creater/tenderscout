@@ -59,6 +59,11 @@ def test_pdf_status() -> None:
     assert pdf_status(["failed"]) == "failed"
     # One readable document is enough (e.g. the main PDF parsed, a corrigendum failed).
     assert pdf_status(["failed", "parsed"]) == "parsed"
+    # Not a tender (uploads only): the uploader is told why, and can override.
+    assert pdf_status(["rejected"]) == "rejected"
+    assert pdf_status(["rejected", "failed"]) == "rejected"
+    assert pdf_status(["rejected", "pending"]) == "processing"  # "Analyse anyway" running
+    assert pdf_status(["rejected", "parsed"]) == "parsed"
 
 
 def test_eligibility_chip() -> None:

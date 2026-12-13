@@ -3,7 +3,9 @@
 import uuid
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from db.models import Tender
 from mcp_servers.tender_mcp.server import merge_overlapping
 from tests.conftest import McpTestClient, call_error, call_ok
 
@@ -60,6 +62,25 @@ async def test_search_filters(tender_client: McpTestClient, demo: dict[str, uuid
 
     closed = await call_ok(tender_client, "search_tenders", {"status": "closed"})
     assert closed["tenders"] == []
+
+
+async def test_search_and_screening_never_show_a_private_upload(
+    tender_client: McpTestClient,
+    demo: dict[str, uuid.UUID],
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    # The server doesn't know who is asking, so a company's upload is never listed.
+    async with sessions() as s, s.begin():
+        tender = await s.get_one(Tender, demo[WARRANTY])
+        tender.owner_company_id = demo["company"]
+
+    listed = await call_ok(tender_client, "search_tenders", {})
+    assert [t["source_ref"] for t in listed["tenders"]] == [GEM_LISTING, DESKTOPS]
+    found = await call_ok(tender_client, "search_tenders", {"query": "onsite warranty"})
+    assert WARRANTY not in [t["source_ref"] for t in found["tenders"]]
+    # The bid graph still reads it by id, once the API has checked ownership.
+    detail = await call_ok(tender_client, "get_tender", {"tender_id": str(demo[WARRANTY])})
+    assert detail["source_ref"] == WARRANTY
 
 
 async def test_search_rejects_limit_over_50(tender_client: McpTestClient) -> None:

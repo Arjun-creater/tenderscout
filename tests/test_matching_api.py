@@ -19,6 +19,7 @@ from mcp_servers.common.deps import ServerDeps
 from mcp_servers.company_mcp.server import create_server as company_server
 from mcp_servers.tender_mcp.server import create_server as tender_server
 from scripts.demo_listings import seed_listings
+from tests.api_auth import log_in_as_demo
 from tests.match_fakes import match_llm
 
 
@@ -42,6 +43,7 @@ async def api(
     sessions: async_sessionmaker[AsyncSession], queue: FakeTaskQueue
 ) -> AsyncIterator[AsyncClient]:
     app = create_app()
+    log_in_as_demo(app, sessions)
     app.dependency_overrides[get_sessions] = lambda: sessions
     app.dependency_overrides[get_task_queue] = lambda: queue
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:

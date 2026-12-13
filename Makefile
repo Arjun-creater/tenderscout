@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check
+.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -61,6 +61,9 @@ seed: docker-check  ## Demo company + 3 tenders, ingested with real OCR + embedd
 
 analyze:  ## Real bid analysis (calls the LLM, costs money): make analyze tender=DEMO-DESKTOPS-2026
 	uv run python -m agents.run_bid --tender $(tender)
+
+create-user: docker-check  ## A login for an existing company: make create-user email=you@firm.in [name="Your Name"] [company=<uuid>]
+	docker compose exec api python -m scripts.create_user --email "$(email)" $(if $(name),--name "$(name)",) $(if $(company),--company $(company),)
 
 match:  ## Matching for the demo company now (real LLM; free on Gemini): make match [company=<uuid>]
 	uv run python -m agents.run_match run $(if $(company),--company $(company),)

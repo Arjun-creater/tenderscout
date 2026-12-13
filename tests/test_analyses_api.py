@@ -28,6 +28,7 @@ from db.session import get_sessions
 from mcp_servers.common.deps import ServerDeps
 from mcp_servers.company_mcp.server import create_server as company_server
 from mcp_servers.tender_mcp.server import create_server as tender_server
+from tests.api_auth import log_in_as_demo
 from tests.bid_fakes import demo_llm
 
 pytestmark = pytest.mark.db
@@ -55,6 +56,7 @@ async def api(
     sessions: async_sessionmaker[AsyncSession], queue: FakeTaskQueue, bus: InMemoryEventBus
 ) -> AsyncIterator[AsyncClient]:
     app = create_app()
+    log_in_as_demo(app, sessions)
     app.dependency_overrides[get_sessions] = lambda: sessions
     app.dependency_overrides[get_task_queue] = lambda: queue
     app.dependency_overrides[get_event_bus] = lambda: bus
@@ -250,14 +252,18 @@ async def test_decision_is_recorded_immediately(
         {"decision": "bid"},
     ],
 )
-async def test_decision_validation(api: AsyncClient, body: dict[str, str]) -> None:
-    assert (await api.post(f"/analyses/{uuid.uuid4()}/decision", json=body)).status_code == 422
+async def test_decision_validation(
+    api: AsyncClient, demo: dict[str, uuid.UUID], body: dict[str, str]
+) -> None:
+    analysis_id = await start(api, demo)
+    assert (await api.post(f"/analyses/{analysis_id}/decision", json=body)).status_code == 422
 
 
 async def test_queue_outage_reverts_the_decision(
     sessions: async_sessionmaker[AsyncSession], demo: dict[str, uuid.UUID], bus: InMemoryEventBus
 ) -> None:
     app = create_app()
+    log_in_as_demo(app, sessions)
     app.dependency_overrides[get_sessions] = lambda: sessions
     app.dependency_overrides[get_task_queue] = FailingQueue
     app.dependency_overrides[get_event_bus] = lambda: bus

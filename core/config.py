@@ -40,6 +40,8 @@ class Settings(BaseSettings):
 
     # Ingestion
     max_upload_mb: int = 50
+    # Uploaded PDFs (tenders and attachments) per company per rolling 24 hours.
+    max_uploads_per_day: int = 20
     ocr_languages: str = "eng+hin"
     chunk_target_tokens: int = 800
     chunk_overlap_tokens: int = 120

@@ -348,6 +348,10 @@ def _tender_filters(
 ) -> Select[Tender]:
     stmt = select(Tender).where(
         Tender.status == status,
+        # Search and matching see public tenders only. A company's own upload is
+        # private (owner_company_id) and this server has no notion of "who is
+        # asking", so it never surfaces one; the owner analyses it directly.
+        Tender.owner_company_id.is_(None),
         # Manual uploads often have no deadline yet; don't hide them.
         or_(Tender.bid_deadline.is_(None), Tender.bid_deadline >= deadline_after),
     )

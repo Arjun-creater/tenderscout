@@ -83,6 +83,33 @@ class SmtpConfig:
     sender: str
 
 
+def _send_sync(cfg: SmtpConfig, msg: EmailMessage) -> None:
+    with smtplib.SMTP(cfg.host, cfg.port, timeout=20) as smtp:
+        if cfg.starttls:
+            smtp.starttls()
+        if cfg.username and cfg.password:
+            smtp.login(cfg.username, cfg.password)
+        smtp.send_message(msg)
+
+
+async def send_email(
+    cfg: SmtpConfig, *, to: str, subject: str, text: str, html: str | None = None
+) -> None:
+    """One email over SMTP. Shared by the digest and account emails (password reset)."""
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = cfg.sender
+    msg["To"] = to
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
+    try:
+        # smtplib is blocking: run it in a thread so the event loop stays free.
+        await asyncio.to_thread(_send_sync, cfg, msg)
+    except (smtplib.SMTPException, OSError) as exc:
+        raise NotifyError(f"SMTP error ({type(exc).__name__}: {exc})"[:300]) from None
+
+
 class EmailChannel:
     name = "email"
 
@@ -92,29 +119,10 @@ class EmailChannel:
     def accepts(self, to: Recipient) -> bool:
         return bool(to.email)
 
-    def _message(self, to: Recipient, digest: Digest) -> EmailMessage:
-        msg = EmailMessage()
-        msg["Subject"] = digest.subject
-        msg["From"] = self._cfg.sender
-        msg["To"] = to.email or ""
-        msg.set_content(digest.text)
-        msg.add_alternative(digest.html, subtype="html")
-        return msg
-
-    def _send_sync(self, msg: EmailMessage) -> None:
-        with smtplib.SMTP(self._cfg.host, self._cfg.port, timeout=20) as smtp:
-            if self._cfg.starttls:
-                smtp.starttls()
-            if self._cfg.username and self._cfg.password:
-                smtp.login(self._cfg.username, self._cfg.password)
-            smtp.send_message(msg)
-
     async def send(self, to: Recipient, digest: Digest) -> None:
-        try:
-            # smtplib is blocking: run it in a thread so the event loop stays free.
-            await asyncio.to_thread(self._send_sync, self._message(to, digest))
-        except (smtplib.SMTPException, OSError) as exc:
-            raise NotifyError(f"SMTP error ({type(exc).__name__}: {exc})"[:300]) from None
+        await send_email(
+            self._cfg, to=to.email or "", subject=digest.subject, text=digest.text, html=digest.html
+        )
 
 
 @dataclass

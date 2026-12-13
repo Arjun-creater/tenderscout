@@ -1,6 +1,6 @@
 """Object storage behind a tiny interface.
 
-The app only ever needs put/get/exists on PDFs, so that is the whole interface.
+The app only ever needs put/get/exists/delete on PDFs, so that is the whole interface.
 S3ObjectStore talks to MinIO (or AWS S3, or any S3-compatible store);
 InMemoryObjectStore is for tests.
 """
@@ -22,6 +22,7 @@ class ObjectStore(Protocol):
     async def put(self, key: str, data: bytes, content_type: str = "application/pdf") -> None: ...
     async def get(self, key: str) -> bytes: ...
     async def exists(self, key: str) -> bool: ...
+    async def delete(self, key: str) -> None: ...
 
 
 class S3ObjectStore:
@@ -50,6 +51,10 @@ class S3ObjectStore:
             raise
         return True
 
+    async def delete(self, key: str) -> None:
+        # S3 delete is idempotent: deleting a missing key is not an error.
+        await asyncio.to_thread(self._s3.delete_object, Bucket=self._bucket, Key=key)
+
 
 class InMemoryObjectStore:
     def __init__(self) -> None:
@@ -63,6 +68,9 @@ class InMemoryObjectStore:
 
     async def exists(self, key: str) -> bool:
         return key in self.objects
+
+    async def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
 
 
 @lru_cache  # boto3 clients are thread-safe and loop-independent, so caching is fine

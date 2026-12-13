@@ -12,8 +12,9 @@ COPY --from=deps /web/node_modules ./node_modules
 COPY . .
 # NEXT_PUBLIC_* values are inlined into the browser bundle at build time,
 # so the browser-facing API URL is a build argument, not a runtime setting.
-ARG NEXT_PUBLIC_API_URL=http://localhost:8000
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_TELEMETRY_DISABLED=1
+# The /api rewrite target is fixed at build time (next.config.ts).
+ARG API_URL=http://api:8000
+ENV API_URL=$API_URL NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 FROM node:22-alpine

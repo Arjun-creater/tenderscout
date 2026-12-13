@@ -68,6 +68,11 @@ async def ensure_tender_pdf(
             await asyncio.sleep(poll_s)
             waited += poll_s
             continue
+        if ParseStatus.REJECTED in statuses:
+            raise TenderNotReadyError(
+                "The attached PDF doesn't look like a tender. Attach the tender document, "
+                'or choose "Analyse anyway" if it is one.'
+            )
         if statuses:  # every document failed to parse
             raise TenderNotReadyError(
                 "The tender's PDF couldn't be read. Attach a text-based copy and analyse again."

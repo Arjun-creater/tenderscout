@@ -3,7 +3,18 @@
 import createClient from "openapi-fetch";
 import { describe, expect, it, vi } from "vitest";
 import type { paths } from "../api-schema";
-import { ActionError, analyseUploaded, attachTenderPdf, startAnalysis, uploadTender, waitUntilParsed } from "./actions";
+import {
+  ActionError,
+  analyseAnyway,
+  analyseUploaded,
+  attachTenderPdf,
+  deleteDocument,
+  deleteTender,
+  NotATenderError,
+  startAnalysis,
+  uploadTender,
+  waitUntilParsed,
+} from "./actions";
 
 /** A typed client whose fetch answers from a list of canned responses, recording the requests. */
 function fakeClient(...responses: Array<[number, unknown]>) {
@@ -116,5 +127,76 @@ describe("attaching a PDF to a listed tender", () => {
     expect(id).toBe(A);
     expect(steps).toEqual(["reading", "starting"]);
     expect(requests.map((r) => r.method)).toEqual(["GET", "POST"]);
+  });
+});
+
+
+// --- Phase 12c: "not a tender", the daily limit, the uploader's controls ----------
+
+/** For 204 answers, which can't carry a body. */
+function noContentClient(status = 204) {
+  const requests: Request[] = [];
+  const fetch = vi.fn(async (req: Request) => {
+    requests.push(req);
+    return status === 204
+      ? new Response(null, { status })
+      : new Response(JSON.stringify({ detail: "nope" }), { status, headers: { "Content-Type": "application/json" } });
+  });
+  return { client: createClient<paths>({ baseUrl: "http://api.test", fetch }), requests };
+}
+
+describe("not a tender", () => {
+  const reason = "This doesn't look like a tender document. ... choose \"Analyse anyway\".";
+
+  it("stops polling with a NotATenderError that carries the ids and the reason", async () => {
+    const { client } = fakeClient(
+      [200, { tender_id: T, document_id: D, parse_status: "pending", parse_error: null, filename: "t.pdf" }],
+      [200, { tender_id: T, document_id: D, parse_status: "rejected", parse_error: reason, filename: "t.pdf" }],
+    );
+    const err = await waitUntilParsed(T, D, { client, sleep: async () => {} }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NotATenderError);
+    expect(err).toBeInstanceOf(ActionError);
+    expect((err as NotATenderError).tenderId).toBe(T);
+    expect((err as NotATenderError).documentId).toBe(D);
+    expect((err as NotATenderError).message).toBe(reason);
+  });
+
+  it("analyse anyway posts to the override route", async () => {
+    const { client, requests } = fakeClient([
+      202,
+      { tender_id: T, document_id: D, parse_status: "pending", duplicate: false },
+    ]);
+    await expect(analyseAnyway(T, D, client)).resolves.toMatchObject({ parse_status: "pending" });
+    expect(requests[0].method).toBe("POST");
+    expect(new URL(requests[0].url).pathname).toBe(`/tenders/${T}/documents/${D}/analyse-anyway`);
+  });
+});
+
+describe("the daily upload limit", () => {
+  it("shows the API's sentence", async () => {
+    const detail = "Your company has uploaded 20 PDFs in the last 24 hours, the daily limit. Try again tomorrow.";
+    const { client } = fakeClient([429, { detail }]);
+    const file = new File(["%PDF-1.7"], "t.pdf", { type: "application/pdf" });
+    await expect(uploadTender(file, client)).rejects.toThrow(detail);
+  });
+});
+
+describe("deleting uploads", () => {
+  it("deletes a tender", async () => {
+    const { client, requests } = noContentClient();
+    await expect(deleteTender(T, client)).resolves.toBeUndefined();
+    expect(requests[0].method).toBe("DELETE");
+    expect(new URL(requests[0].url).pathname).toBe(`/tenders/${T}`);
+  });
+
+  it("deletes one attached document", async () => {
+    const { client, requests } = noContentClient();
+    await deleteDocument(T, D, client);
+    expect(new URL(requests[0].url).pathname).toBe(`/tenders/${T}/documents/${D}`);
+  });
+
+  it("explains why a readable document can't be removed", async () => {
+    const { client } = noContentClient(409);
+    await expect(deleteDocument(T, D, client)).rejects.toThrow("Only a rejected or unreadable PDF can be removed.");
   });
 });

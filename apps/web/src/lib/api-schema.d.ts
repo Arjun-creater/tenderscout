@@ -99,6 +99,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Logout */
+        post: operations["logout_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Me */
+        get: operations["me_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Reset
+         * @description Always 202, account or not; the email goes out after the response, so
+         *     the response time doesn't reveal whether the account exists either.
+         */
+        post: operations["request_reset_auth_password_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Reset */
+        post: operations["confirm_reset_auth_password_reset_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signup */
+        post: operations["signup_auth_signup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/companies": {
         parameters: {
             query?: never;
@@ -106,7 +212,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Companies */
+        /**
+         * List Companies
+         * @description Your company, as a list (one today; room for consultants with several).
+         */
         get: operations["list_companies_companies_get"];
         put?: never;
         post?: never;
@@ -312,7 +421,7 @@ export interface paths {
         };
         /**
          * Savings
-         * @description Totals over finished runs: what the cheap filters saved.
+         * @description Totals over your company's finished runs: what the cheap filters saved.
          */
         get: operations["savings_matching_savings_get"];
         put?: never;
@@ -358,8 +467,10 @@ export interface paths {
          * Upload Tender
          * @description Upload a tender PDF. Returns 202 and processes it in the background.
          *
-         *     Manual tenders are keyed by the file's sha256, so uploading the same PDF
-         *     twice returns the existing tender (200, duplicate=true) instead of a copy.
+         *     The tender is private to your company. It is keyed by the file's sha256
+         *     and your company, so uploading the same PDF twice returns your existing
+         *     tender (200, duplicate=true) instead of a copy; another company uploading
+         *     the same file gets its own private copy.
          */
         post: operations["upload_tender_tenders_upload_post"];
         delete?: never;
@@ -379,7 +490,16 @@ export interface paths {
         get: operations["get_tender_tenders__tender_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Tender
+         * @description Delete a tender your company uploaded, with everything made from it:
+         *     its PDFs, text chunks and embeddings, analyses, matches and flags.
+         *
+         *     Fetched tenders are shared, so nobody can delete them (403). The audit log
+         *     keeps its rows (with the analysis link cleared): it's the record of what
+         *     the agents did, and it holds summaries, not the document.
+         */
+        delete: operations["delete_tender_tenders__tender_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -396,7 +516,8 @@ export interface paths {
         put?: never;
         /**
          * Add Document
-         * @description Attach a corrigendum / annexure / BoQ to an existing tender.
+         * @description Attach a PDF to a tender you can see: the main document of a fetched
+         *     tender whose portal won't serve it, or a corrigendum / annexure / BoQ.
          */
         post: operations["add_document_tenders__tender_id__documents_post"];
         delete?: never;
@@ -416,6 +537,37 @@ export interface paths {
         get: operations["document_status_tenders__tender_id__documents__document_id__get"];
         put?: never;
         post?: never;
+        /**
+         * Delete Document
+         * @description Remove a PDF you attached that was rejected or couldn't be read.
+         *
+         *     Limited to those: a parsed document may already be cited by analyses
+         *     (yours or, on a shared tender, other companies'). To remove everything of
+         *     your own upload, delete the tender instead.
+         */
+        delete: operations["delete_document_tenders__tender_id__documents__document_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenders/{tender_id}/documents/{document_id}/analyse-anyway": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analyse Anyway
+         * @description Override the "doesn't look like a tender" check for a PDF you uploaded.
+         *
+         *     The check is a heuristic, so the uploader has the last word. The document
+         *     is read again, this time without the check.
+         */
+        post: operations["analyse_anyway_tenders__tender_id__documents__document_id__analyse_anyway_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -479,7 +631,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "fetch" | "matching" | "analysis" | "digest";
+            kind: "fetch" | "matching" | "analysis" | "digest" | "profile";
             /** Text */
             text: string;
         };
@@ -687,30 +839,50 @@ export interface components {
         };
         /**
          * CompanyUpdate
-         * @description Only the fields sent are changed. GSTIN, PAN and Udyam number are
-         *     identity documents and are not editable here.
+         * @description Only the fields sent are changed; an empty string clears a text field.
+         *
+         *     Business details (identity numbers, category, turnover, net worth) are
+         *     what the person declares. The checkers still look for the documents that
+         *     prove them (a CA certificate for turnover, a valid Udyam certificate for
+         *     an MSE waiver), and each change is written to audit_log.
          */
         CompanyUpdate: {
+            /**
+             * Annual Turnover
+             * @description Replaces every year on record.
+             */
+            annual_turnover?: components["schemas"]["TurnoverYearIn"][] | null;
             /** Contact Name */
             contact_name?: string | null;
             /** Founded Year */
             founded_year?: number | null;
+            /** Gstin */
+            gstin?: string | null;
             /** Keywords */
             keywords?: string[] | null;
             /** Max Tender Value */
             max_tender_value?: number | string | null;
             /** Min Tender Value */
             min_tender_value?: number | string | null;
+            msme_category?: components["schemas"]["MsmeCategory"] | null;
             /** Name */
             name?: string | null;
+            /** Net Worth */
+            net_worth?: number | string | null;
             /** Notify Email */
             notify_email?: string | null;
             /** Operating States */
             operating_states?: string[] | null;
+            /** Pan */
+            pan?: string | null;
             /** Sectors */
             sectors?: string[] | null;
+            /** State */
+            state?: string | null;
             /** Telegram Chat Id */
             telegram_chat_id?: string | null;
+            /** Udyam No */
+            udyam_no?: string | null;
         };
         /** CompanyView */
         CompanyView: {
@@ -906,6 +1078,21 @@ export interface components {
          * @enum {string}
          */
         HumanDecision: "bid" | "no_bid";
+        /** Login */
+        Login: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Password */
+            password: string;
+            /**
+             * Remember
+             * @default false
+             */
+            remember: boolean;
+        };
         /** MatchRunView */
         MatchRunView: {
             /** After Embedding */
@@ -990,7 +1177,7 @@ export interface components {
              * Pdf Status
              * @enum {string}
              */
-            pdf_status: "none" | "available" | "processing" | "parsed" | "failed";
+            pdf_status: "none" | "available" | "processing" | "parsed" | "rejected" | "failed";
             /** Reason */
             reason: string | null;
             source: components["schemas"]["TenderSource"];
@@ -1032,6 +1219,25 @@ export interface components {
             /** Min Score */
             min_score: number;
         };
+        /** Me */
+        Me: {
+            /**
+             * Company Id
+             * Format: uuid
+             */
+            company_id: string;
+            /** Company Name */
+            company_name: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
         /** MissingDocumentView */
         MissingDocumentView: {
             /** Analysis Id */
@@ -1061,7 +1267,7 @@ export interface components {
          * ParseStatus
          * @enum {string}
          */
-        ParseStatus: "pending" | "processing" | "parsed" | "failed";
+        ParseStatus: "pending" | "processing" | "parsed" | "failed" | "rejected";
         /** ProjectIn */
         ProjectIn: {
             /** Client Name */
@@ -1126,6 +1332,21 @@ export interface components {
          * @enum {string}
          */
         Recommendation: "bid" | "no_bid" | "needs_review";
+        /** ResetConfirm */
+        ResetConfirm: {
+            /** Password */
+            password: string;
+            /** Token */
+            token: string;
+        };
+        /** ResetRequest */
+        ResetRequest: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+        };
         /** Savings */
         Savings: {
             /** Baseline Reference Cost Usd */
@@ -1146,6 +1367,42 @@ export interface components {
             tokens: number;
             /** Tokens Saved Fraction */
             tokens_saved_fraction: number | null;
+        };
+        /** SessionOut */
+        SessionOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Remember */
+            remember: boolean;
+            /** Token */
+            token: string;
+        };
+        /** Signup */
+        Signup: {
+            /** Company Name */
+            company_name: string;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Mobile
+             * @description 10 digits, without +91.
+             */
+            mobile?: string | null;
+            /** Password */
+            password: string;
+            /**
+             * Wants Telegram Digest
+             * @default false
+             */
+            wants_telegram_digest: boolean;
         };
         /** StartAnalysis */
         StartAnalysis: {
@@ -1187,7 +1444,18 @@ export interface components {
             ocr_page_count: number | null;
             /** Page Count */
             page_count: number | null;
+            /**
+             * Parse Error
+             * @description Why it failed or was rejected, in words for the uploader.
+             */
+            parse_error?: string | null;
             parse_status: components["schemas"]["ParseStatus"];
+            /**
+             * Uploaded By You
+             * @description Your company uploaded it, so you may "Analyse anyway" or delete it.
+             * @default false
+             */
+            uploaded_by_you: boolean;
         };
         /**
          * TenderSource
@@ -1222,11 +1490,17 @@ export interface components {
             /** Organization */
             organization: string | null;
             /**
+             * Owned
+             * @description Your company's private upload: only you see it, and you may delete it.
+             * @default false
+             */
+            owned: boolean;
+            /**
              * Pdf Status
-             * @description none / available / processing / parsed / failed. Analysable when parsed, or available (the analysis downloads the PDF first).
+             * @description none / available / processing / parsed / rejected / failed. Analysable when parsed, or available (the analysis downloads the PDF first).
              * @enum {string}
              */
-            pdf_status: "none" | "available" | "processing" | "parsed" | "failed";
+            pdf_status: "none" | "available" | "processing" | "parsed" | "rejected" | "failed";
             /** Published At */
             published_at: string | null;
             source: components["schemas"]["TenderSource"];
@@ -1246,6 +1520,16 @@ export interface components {
             financial_year: string;
             /** Turnover */
             turnover: string;
+        };
+        /** TurnoverYearIn */
+        TurnoverYearIn: {
+            /**
+             * Financial Year
+             * @description e.g. "2024-25" (April 2024 to March 2025).
+             */
+            financial_year: string;
+            /** Turnover */
+            turnover: number | string;
         };
         /** UploadResponse */
         UploadResponse: {
@@ -1439,6 +1723,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionAccepted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    me_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    request_reset_auth_password_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_reset_auth_password_reset_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signup_auth_signup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Signup"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
                 };
             };
             /** @description Validation Error */
@@ -1706,8 +2158,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                company_id: string;
                 document_id: string;
+                company_id: string;
             };
             cookie?: never;
         };
@@ -2046,6 +2498,35 @@ export interface operations {
             };
         };
     };
+    delete_tender_tenders__tender_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tender_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     add_document_tenders__tender_id__documents_post: {
         parameters: {
             query?: never;
@@ -2100,6 +2581,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_document_tenders__tender_id__documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tender_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyse_anyway_tenders__tender_id__documents__document_id__analyse_anyway_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tender_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResponse"];
                 };
             };
             /** @description Validation Error */

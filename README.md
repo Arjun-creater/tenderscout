@@ -7,8 +7,8 @@ claim cites the tender page it came from, and a person always makes the
 final decision.
 
 FastAPI · LangGraph · MCP · Postgres + pgvector · Celery · Next.js. Swappable
-LLM: Gemini or Claude, plus a fake LLM for tests. 458 tests, `mypy --strict`, and
-an eval suite of 40 labelled tenders.
+LLM: Gemini, Claude or Groq, with a fallback chain, plus a fake LLM for tests.
+545 tests (plus 136 web), `mypy --strict`, and an eval suite of 40 labelled tenders.
 
 ## The problem
 
@@ -30,7 +30,7 @@ every step against the page it came from.
 ## What it does
 
 1. **Finds tenders.** A daily fetch reads GeM's public listing; tenders can also be added
-   by PDF upload, the main route for portals behind a CAPTCHA. Each morning
+   by PDF upload (private to your company), the main route for portals behind a CAPTCHA. Each morning
    every company gets its best new matches by Telegram and email.
 2. **Reads the tender.** It extracts every eligibility requirement as typed data
    (amounts, years, certificate types) with the page and exact quote it
@@ -225,13 +225,14 @@ in `.env`: `GEMINI_API_KEY` for Gemini's free tier, or `ANTHROPIC_API_KEY`.
 make up            # create .env, build and start the stack (first run downloads bge-m3, ~2.3 GB)
 make migrate       # database migrations
 make seed          # demo company + tenders, ingested with real OCR and embeddings
-make web           # web app on http://localhost:3000 (or: make web-docker)
+make create-user email=you@firm.in     # a login for the demo company (asks for the password)
+make web           # web app on http://localhost:3000 (or: make web-docker); new companies sign up there
 
 make analyze tender=DEMO-DESKTOPS-2026   # a bid analysis from the CLI, up to the decision
 make match && make digest                # daily matching + digest (email lands in Mailpit)
 make fetch source=gem                    # fetch GeM's public listing now (beat runs it daily)
 
-make test          # 458 tests; no real LLM or portal is ever called
+make test          # 545 tests; no real LLM or portal is ever called
 make lint          # ruff + mypy --strict
 make eval fake=1   # the eval suite with the perfect-reader fake LLM (free, ~5 min)
 make eval model=gemini-3.5-flash-lite    # the eval suite with a real model (resumable)
@@ -283,9 +284,20 @@ The short version. The reasoning, with the measurements, is in
   model when one is rate-limited or down, and records which model answered. The model name and prompt version are stored with every analysis,
   and prompts are versioned with their output schemas: editing a shipped prompt
   fails a test.
+- **Accounts with server-side sessions.** Passwords are argon2id hashes;
+  session and reset tokens are random and stored only as SHA-256 hashes. The
+  browser holds the token in an httpOnly, SameSite=Lax cookie and calls the
+  API through the web app's own origin, so no token is ever in page
+  JavaScript. Another company's data is a 404, the same as a missing id.
 - **Polite, legal ingestion.** Public listing pages only. The fetcher obeys
   robots.txt, rate-limits itself, and stops at a login or CAPTCHA. Manual
   upload is a first-class path, not a fallback.
+- **Uploads are private and checked.** A PDF you upload is visible only to
+  your company. Before anything is embedded, a word-group check (no LLM)
+  asks whether it looks like a tender at all. If not, it's set aside with the
+  reason, and you can still choose "Analyse anyway". Owners can delete an
+  upload with everything made from it, and uploads are capped at 20 per
+  company per day.
 - **Tracing is plain OpenTelemetry.** Spans carry both OpenInference and
   GenAI attributes, so Phoenix (local) or Langfuse is a setting, not a code
   change. The trace context crosses into the MCP servers in the request's

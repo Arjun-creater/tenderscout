@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.match_cost import saved_fraction
+from apps.api.auth import CurrentUser, OwnCompany, check_company
 from apps.api.presenters import Eligibility, PdfStatus, eligibility
 from apps.api.routes.tenders import pdf_statuses
 from core.tasks import TaskQueue, get_task_queue
@@ -107,7 +108,10 @@ class MatchView(BaseModel):
 
 
 @router.post("/matching/runs", status_code=status.HTTP_202_ACCEPTED)
-async def start_matching(body: StartMatching, sessions: Sessions, queue: Queue) -> MatchingAccepted:
+async def start_matching(
+    body: StartMatching, sessions: Sessions, queue: Queue, user: CurrentUser
+) -> MatchingAccepted:
+    check_company(user, body.company_id)
     async with sessions() as s:
         if await s.get(Company, body.company_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No company {body.company_id}.")
@@ -121,24 +125,29 @@ async def start_matching(body: StartMatching, sessions: Sessions, queue: Queue) 
 @router.get("/matching/runs")
 async def list_runs(
     sessions: Sessions,
+    user: CurrentUser,
     company_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 30,
 ) -> list[MatchRunView]:
+    # Your company's runs only; naming another company is a 404.
+    check_company(user, company_id or user.company_id)
     stmt = (
         select(MatchRun)
         # finished_at breaks ties: runs started in one transaction share created_at.
         .order_by(MatchRun.created_at.desc(), MatchRun.finished_at.desc().nulls_first())
         .limit(limit)
     )
-    if company_id:
-        stmt = stmt.where(MatchRun.company_id == company_id)
+    stmt = stmt.where(MatchRun.company_id == user.company_id)
     async with sessions() as s:
         return [MatchRunView.model_validate(r) for r in await s.scalars(stmt)]
 
 
 @router.get("/matching/savings")
-async def savings(sessions: Sessions, company_id: uuid.UUID | None = None) -> Savings:
-    """Totals over finished runs: what the cheap filters saved."""
+async def savings(
+    sessions: Sessions, user: CurrentUser, company_id: uuid.UUID | None = None
+) -> Savings:
+    """Totals over your company's finished runs: what the cheap filters saved."""
+    check_company(user, company_id or user.company_id)
     stmt = select(
         func.count(),
         func.coalesce(func.sum(MatchRun.open_tenders), 0),
@@ -149,8 +158,7 @@ async def savings(sessions: Sessions, company_id: uuid.UUID | None = None) -> Sa
         func.sum(MatchRun.baseline_reference_cost_usd),
         func.max(MatchRun.reference_model),
     ).where(MatchRun.status.in_(("completed", "partial")))
-    if company_id:
-        stmt = stmt.where(MatchRun.company_id == company_id)
+    stmt = stmt.where(MatchRun.company_id == user.company_id)
     async with sessions() as s:
         runs, considered, sent, tokens, base, ref, base_ref, model = (await s.execute(stmt)).one()
     return Savings(
@@ -168,7 +176,7 @@ async def savings(sessions: Sessions, company_id: uuid.UUID | None = None) -> Sa
 
 @router.get("/companies/{company_id}/matches")
 async def company_matches(
-    company_id: uuid.UUID,
+    company_id: OwnCompany,
     sessions: Sessions,
     min_score: Annotated[int, Query(ge=0, le=100)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,

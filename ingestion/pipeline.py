@@ -1,4 +1,4 @@
-"""Ingest one stored tender PDF: parse -> OCR -> chunk -> embed -> tender_chunks.
+"""Ingest one stored tender PDF: parse -> OCR -> tender check -> chunk -> embed -> tender_chunks.
 
 Plain async function with every dependency passed in (session factory, object
 store, embedder, OCR engine), so tests run it directly with fakes, and the
@@ -22,6 +22,7 @@ from db.models.enums import ParseStatus
 from ingestion.parsing.chunker import chunk_document
 from ingestion.parsing.ocr import OcrEngine
 from ingestion.parsing.pdf import PdfParseError, parse_pdf
+from ingestion.tender_check import check_tender
 
 log = logging.getLogger(__name__)
 
@@ -57,11 +58,27 @@ async def ingest_document(
             raise DocumentNotFoundError(str(document_id))
         doc.parse_status = ParseStatus.PROCESSING
         file_key, tender_id = doc.file_key, doc.tender_id
+        # Only what people upload is checked: a PDF served by the portal itself is
+        # the official document by definition.
+        kind = doc.kind
+        check = doc.uploaded_by_company_id is not None and not doc.skip_tender_check
         await session.commit()
 
     try:
         data = await store.get(file_key)
         parsed = await asyncio.to_thread(parse_pdf, data, ocr)
+        verdict = check_tender(parsed, kind) if check else None
+        if verdict is not None and verdict.reason is not None:
+            # Not a tender: stop before embedding, so a stray PDF costs nothing.
+            # The uploader can override with "Analyse anyway" (skip_tender_check).
+            await mark_failed(
+                sessions, document_id, verdict.reason, status=ParseStatus.REJECTED,
+                page_count=parsed.page_count,
+            )  # fmt: skip
+            return IngestResult(
+                document_id, ParseStatus.REJECTED, page_count=parsed.page_count,
+                error=verdict.reason,
+            )  # fmt: skip
         chunks = chunk_document(parsed, settings.chunk_target_tokens, settings.chunk_overlap_tokens)
         if not chunks:
             raise PdfParseError("no text could be extracted (empty PDF or OCR found nothing)")
@@ -115,9 +132,20 @@ async def ingest_document(
 
 
 async def mark_failed(
-    sessions: async_sessionmaker[AsyncSession], document_id: uuid.UUID, error: str
+    sessions: async_sessionmaker[AsyncSession],
+    document_id: uuid.UUID,
+    error: str,
+    *,
+    status: ParseStatus = ParseStatus.FAILED,
+    page_count: int | None = None,
 ) -> None:
     async with sessions() as session, session.begin():
         doc = await session.get_one(TenderDocument, document_id)
-        doc.parse_status = ParseStatus.FAILED
+        doc.parse_status = status
         doc.parse_error = error[:2000]
+        if page_count is not None:
+            doc.page_count = page_count
+        # A re-ingest (e.g. "Analyse anyway" after a rejection) must not leave old chunks.
+        await session.execute(
+            delete(TenderChunk).where(TenderChunk.tender_document_id == document_id)
+        )

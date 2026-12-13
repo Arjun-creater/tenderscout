@@ -50,6 +50,12 @@ class Tender(IdMixin, TimestampMixin, Base):
     )
     # Portal-specific fields we don't model yet; keeps fetchers lossless.
     raw_meta: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default="{}")
+    # Who can see it. NULL: a public notice fetched from a portal, shared by
+    # every account. Set: a PDF a company uploaded, private to that company
+    # (it may hold anything, and it is theirs). Deleting the company deletes it.
+    owner_company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), index=True
+    )
     # Embedding of the listing itself (title, buyer, category, location).
     # Most fetched tenders have no parsed PDF yet, so matching can't rely on
     # chunk embeddings alone. Filled by ingestion/listing.py.
@@ -88,6 +94,13 @@ class TenderDocument(IdMixin, TimestampMixin, Base):
     # How many pages had no text layer and went through OCR; a high ratio is a
     # signal to treat extracted numbers with more suspicion.
     ocr_page_count: Mapped[int | None]
+    # NULL: fetched from a portal. Set: uploaded by this company (the daily
+    # upload limit counts these; only they may delete it or skip the check).
+    uploaded_by_company_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="SET NULL"), index=True
+    )
+    # The uploader said "analyse anyway" after the tender check rejected it.
+    skip_tender_check: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     tender: Mapped[Tender] = relationship(back_populates="documents")
     chunks: Mapped[list["TenderChunk"]] = relationship(

@@ -1,9 +1,11 @@
 import { Suspense } from "react";
 import { NoCompany } from "@/components/NoCompany";
 import { AnalyseButton } from "@/components/tenders/AnalyseButton";
+import { DeleteTenderButton } from "@/components/tenders/DeleteTenderButton";
+import { rejectedOf } from "@/components/tenders/NotATender";
 import { SearchBox } from "@/components/tenders/SearchBox";
 import { UploadTender } from "@/components/tenders/UploadTender";
-import { Card, Table, Td, THead, Th, Tr } from "@/components/ui";
+import { Card, Table, Tag, Td, THead, Th, Tr } from "@/components/ui";
 import { api, currentCompanyId, unwrap } from "@/lib/api/server";
 import type { TenderView } from "@/lib/api/types";
 import { daysLeft, daysLeftLabel, inrShort, shortDate, URGENT_DAYS } from "@/lib/format";
@@ -16,6 +18,7 @@ type SearchParams = PageProps<"/tenders">["searchParams"];
 /**
  * Keyword search over every open tender, not just the matched ones: the
  * matching agent can miss a tender, and then you can still find and analyse it.
+ * Your company's own uploads are listed too; they are private to you.
  */
 export default function TendersPage({ searchParams }: PageProps<"/tenders">) {
   return (
@@ -108,7 +111,13 @@ function TenderRow({
           )}
         </p>
         <p className="mt-1 text-muted">{tenderLine(t)}</p>
-        <p className="mt-1 text-sm text-subtle">{t.source_ref}</p>
+        {t.owned ? (
+          <p className="mt-2">
+            <Tag tone="plain">Your upload · only your company sees it</Tag>
+          </p>
+        ) : (
+          t.source !== "manual" && <p className="mt-1 text-sm text-subtle">{t.source_ref}</p>
+        )}
       </Td>
       <Td className="whitespace-nowrap">{inrShort(t.value_estimate) ?? "—"}</Td>
       <Td className="whitespace-nowrap">{inrShort(t.emd_amount) ?? "—"}</Td>
@@ -119,7 +128,19 @@ function TenderRow({
         )}
       </Td>
       <Td className="text-right">
-        <AnalyseButton tenderId={t.id} companyId={companyId} analysisId={analysisId} pdfStatus={t.pdf_status} source={t.source} />
+        <div className="flex flex-col items-end gap-2">
+          <AnalyseButton
+            tenderId={t.id}
+            companyId={companyId}
+            analysisId={analysisId}
+            pdfStatus={t.pdf_status}
+            source={t.source}
+            rejected={rejectedOf(t)}
+            // Its only PDF was rejected: "Delete upload" there removes the tender.
+            ownTender={t.owned && (t.documents?.length ?? 0) <= 1}
+          />
+          {t.owned && t.pdf_status !== "rejected" && <DeleteTenderButton tenderId={t.id} title={t.title} />}
+        </div>
       </Td>
     </Tr>
   );

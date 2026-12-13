@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from apps.api.routes import analyses, companies, health, matching, tenders
+from apps.api.routes import analyses, auth, companies, health, matching, tenders
 from core.config import get_settings
 from core.events import get_event_bus
 from db.session import get_engine
@@ -33,9 +33,10 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.web_origins.split(",") if o.strip()],
         allow_methods=["GET", "POST", "PATCH"],
-        allow_headers=["Content-Type", "Last-Event-ID"],
+        allow_headers=["Content-Type", "Last-Event-ID", "Authorization"],
     )
     app.include_router(health.router)
+    app.include_router(auth.router)
     app.include_router(tenders.router)
     app.include_router(analyses.router)
     app.include_router(matching.router)

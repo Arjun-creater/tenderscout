@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.runner import create_analysis
 from agents.state import HumanInput
+from apps.api.auth import CurrentUser, can_see, check_company
 from apps.api.presenters import headline, pdf_status
 from core.config import get_settings, llm_model
 from core.events import TERMINAL_EVENTS, EventBus, get_event_bus
@@ -53,6 +54,8 @@ NOT_ANALYSABLE = {
     "attach the tender document to analyse it.",
     "processing": "The tender's PDF is still being read. Try again in a minute.",
     "failed": "The tender's PDF couldn't be read: attach a text-based copy.",
+    "rejected": "The attached PDF doesn't look like a tender. Attach the tender document, "
+    'or choose "Analyse anyway" if it is one.',
 }
 
 SETTLED_EVENT = {
@@ -129,11 +132,28 @@ def _not_found(analysis_id: uuid.UUID) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, f"No analysis {analysis_id}.")
 
 
+async def _owned(analysis_id: uuid.UUID, sessions: Sessions, user: CurrentUser) -> uuid.UUID:
+    """The `{analysis_id}` path parameter, once it is known to be the user's
+    company's. A dependency, so the 404 comes before any work (or an event
+    stream) starts. Someone else's analysis is a 404 too, not a 403."""
+    async with sessions() as s:
+        company_id = await s.scalar(select(Analysis.company_id).where(Analysis.id == analysis_id))
+    if company_id is None or company_id != user.company_id:
+        raise _not_found(analysis_id)
+    return analysis_id
+
+
+OwnAnalysis = Annotated[uuid.UUID, Depends(_owned)]
+
+
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
-async def start_analysis(body: StartAnalysis, sessions: Sessions, queue: Queue) -> Accepted:
+async def start_analysis(
+    body: StartAnalysis, sessions: Sessions, queue: Queue, user: CurrentUser
+) -> Accepted:
+    check_company(user, body.company_id)
     async with sessions() as s:
         tender = await s.get(Tender, body.tender_id)
-        if tender is None:
+        if tender is None or not can_see(user, tender):  # another company's upload: 404
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No tender {body.tender_id}.")
         if await s.get(Company, body.company_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No company {body.company_id}.")
@@ -171,7 +191,7 @@ async def start_analysis(body: StartAnalysis, sessions: Sessions, queue: Queue) 
 
 
 @router.get("/{analysis_id}")
-async def get_analysis(analysis_id: uuid.UUID, sessions: Sessions) -> AnalysisView:
+async def get_analysis(analysis_id: OwnAnalysis, sessions: Sessions) -> AnalysisView:
     async with sessions() as s:
         row = await s.get(Analysis, analysis_id)
     if row is None:
@@ -240,7 +260,7 @@ async def _enqueue_or_revert(
 
 @router.post("/{analysis_id}/questions", status_code=status.HTTP_202_ACCEPTED)
 async def ask_question(
-    analysis_id: uuid.UUID, body: QuestionIn, sessions: Sessions, queue: Queue
+    analysis_id: OwnAnalysis, body: QuestionIn, sessions: Sessions, queue: Queue
 ) -> QuestionAccepted:
     question_id = str(uuid.uuid4())
     await _accept_input(
@@ -268,7 +288,7 @@ async def ask_question(
 
 @router.post("/{analysis_id}/decision", status_code=status.HTTP_202_ACCEPTED)
 async def submit_decision(
-    analysis_id: uuid.UUID, body: DecisionIn, sessions: Sessions, queue: Queue
+    analysis_id: OwnAnalysis, body: DecisionIn, sessions: Sessions, queue: Queue
 ) -> Accepted:
     await _accept_input(
         sessions,
@@ -294,14 +314,6 @@ async def submit_decision(
     )
 
 
-async def _existing(analysis_id: uuid.UUID, sessions: Sessions) -> uuid.UUID:
-    """A dependency, so a 404 is returned before the event stream starts."""
-    async with sessions() as s:
-        if await s.get(Analysis, analysis_id) is None:
-            raise _not_found(analysis_id)
-    return analysis_id
-
-
 async def _status(
     sessions: async_sessionmaker[AsyncSession], analysis_id: uuid.UUID
 ) -> Analysis | None:
@@ -311,7 +323,7 @@ async def _status(
 
 @router.get("/{analysis_id}/events", response_class=EventSourceResponse)
 async def stream_events(
-    analysis_id: Annotated[uuid.UUID, Depends(_existing)],
+    analysis_id: OwnAnalysis,
     sessions: Sessions,
     bus: Bus,
     last_event_id: Annotated[str | None, Header()] = None,

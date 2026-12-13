@@ -1,6 +1,6 @@
 """The company side of the web app: profile, documents, projects, dashboard.
 
-GET   /companies                              companies (until Phase 8 adds accounts)
+GET   /companies                              your company (login required for every route)
 GET   /companies/{id}                         profile, preferences, completeness
 PATCH /companies/{id}                         edit details and matching preferences
 GET   /companies/{id}/documents               documents with expiry status, plus missing ones
@@ -22,7 +22,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import PurePath
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import (
@@ -45,8 +45,11 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.api import india
+from apps.api.auth import CurrentUser, OwnCompany, visible_tenders
 from apps.api.presenters import DocStatus, document_status, headline
 from core.config import get_settings
 from core.storage import ObjectStore, get_object_store
@@ -159,15 +162,44 @@ class CompanyView(BaseModel):
     completeness: Completeness
 
 
+class TurnoverYearIn(BaseModel):
+    financial_year: str = Field(description='e.g. "2024-25" (April 2024 to March 2025).')
+    turnover: Annotated[Decimal, Field(ge=0, max_digits=18, decimal_places=2)]
+
+    @field_validator("financial_year")
+    @classmethod
+    def _fy(cls, v: str) -> str:
+        if not india.valid_financial_year(v.strip()):
+            raise ValueError('a financial year like "2024-25"')
+        return v.strip()
+
+
+IdentityText = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True)]
+
+
 class CompanyUpdate(BaseModel):
-    """Only the fields sent are changed. GSTIN, PAN and Udyam number are
-    identity documents and are not editable here."""
+    """Only the fields sent are changed; an empty string clears a text field.
+
+    Business details (identity numbers, category, turnover, net worth) are
+    what the person declares. The checkers still look for the documents that
+    prove them (a CA certificate for turnover, a valid Udyam certificate for
+    an MSE waiver), and each change is written to audit_log.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     name: Name | None = None
     contact_name: Name | None = None
     founded_year: Annotated[int, Field(ge=1850, le=2100)] | None = None
+    gstin: IdentityText | None = None
+    pan: IdentityText | None = None
+    udyam_no: IdentityText | None = None
+    msme_category: MsmeCategory | None = None
+    state: str | None = None
+    net_worth: Annotated[Decimal, Field(max_digits=18, decimal_places=2)] | None = None
+    annual_turnover: Annotated[list[TurnoverYearIn], Field(max_length=10)] | None = Field(
+        default=None, description="Replaces every year on record."
+    )
     sectors: Annotated[list[Tag], Field(max_length=30)] | None = None
     operating_states: Annotated[list[Tag], Field(max_length=40)] | None = None
     keywords: Annotated[list[Tag], Field(max_length=50)] | None = None
@@ -190,6 +222,41 @@ class CompanyUpdate(BaseModel):
         for item in v:
             seen.setdefault(item.casefold(), item)
         return list(seen.values())
+
+    @field_validator("gstin")
+    @classmethod
+    def _gstin(cls, v: str | None) -> str | None:
+        if v and not india.GSTIN_RE.match(v):
+            raise ValueError("a 15-character GSTIN, e.g. 07ABCDE1234F1Z5")
+        return v
+
+    @field_validator("pan")
+    @classmethod
+    def _pan(cls, v: str | None) -> str | None:
+        if v and not india.PAN_RE.match(v):
+            raise ValueError("a 10-character PAN, e.g. ABCDE1234F")
+        return v
+
+    @field_validator("udyam_no")
+    @classmethod
+    def _udyam(cls, v: str | None) -> str | None:
+        if v and not india.UDYAM_RE.match(v):
+            raise ValueError("a Udyam number like UDYAM-DL-07-0012345")
+        return v
+
+    @field_validator("state")
+    @classmethod
+    def _state(cls, v: str | None) -> str | None:
+        if v and v not in india.STATES:
+            raise ValueError("an Indian state or union territory")
+        return v
+
+    @field_validator("annual_turnover")
+    @classmethod
+    def _years(cls, v: list[TurnoverYearIn] | None) -> list[TurnoverYearIn] | None:
+        if v is not None and len({y.financial_year for y in v}) != len(v):
+            raise ValueError("each financial year once")
+        return v
 
     @field_validator("notify_email")
     @classmethod
@@ -283,7 +350,7 @@ class Dashboard(BaseModel):
 
 class ActivityItem(BaseModel):
     at: datetime
-    kind: Literal["fetch", "matching", "analysis", "digest"]
+    kind: Literal["fetch", "matching", "analysis", "digest", "profile"]
     text: str
     detail: str | None = None
     analysis_id: uuid.UUID | None = None
@@ -415,9 +482,10 @@ async def _view(s: AsyncSession, company: Company) -> CompanyView:
 
 
 @router.get("")
-async def list_companies(sessions: Sessions) -> list[CompanySummary]:
+async def list_companies(sessions: Sessions, user: CurrentUser) -> list[CompanySummary]:
+    """Your company, as a list (one today; room for consultants with several)."""
     async with sessions() as s:
-        rows = await s.scalars(select(Company).order_by(Company.created_at))
+        rows = await s.scalars(select(Company).where(Company.id == user.company_id))
         return [
             CompanySummary(id=c.id, name=c.name, state=c.state, sectors=list(c.sectors or []))
             for c in rows
@@ -425,14 +493,14 @@ async def list_companies(sessions: Sessions) -> list[CompanySummary]:
 
 
 @router.get("/{company_id}")
-async def get_company(company_id: uuid.UUID, sessions: Sessions) -> CompanyView:
+async def get_company(company_id: OwnCompany, sessions: Sessions) -> CompanyView:
     async with sessions() as s:
         return await _view(s, await _company(s, company_id))
 
 
 @router.patch("/{company_id}")
 async def update_company(
-    company_id: uuid.UUID, body: CompanyUpdate, sessions: Sessions
+    company_id: OwnCompany, body: CompanyUpdate, sessions: Sessions, user: CurrentUser
 ) -> CompanyView:
     async with sessions() as s:
         company = await _company(s, company_id)
@@ -444,12 +512,63 @@ async def update_company(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, "min_tender_value is above max_tender_value"
             )
+        # The PAN is part of the GSTIN; the two must agree (stored or sent).
+        gstin = changes.get("gstin", company.gstin) or None
+        pan = changes.get("pan", company.pan) or None
+        if gstin and pan and india.pan_in_gstin(gstin) != pan:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "The PAN doesn't match the GSTIN (its characters 3 to 12).",
+            )
+        if "annual_turnover" in changes:
+            changes["annual_turnover"] = {
+                y["financial_year"]: str(y["turnover"]) for y in changes["annual_turnover"] or []
+            }
+        diff: dict[str, dict[str, Any]] = {}
         for field, value in changes.items():
-            # Empty strings clear optional text fields.
-            setattr(company, field, value if value != "" else None)
-        await s.commit()
+            value = value if value != "" else None  # empty strings clear text fields
+            before = getattr(company, field)
+            if before != value:
+                diff[field] = _audit_change(field, before, value)
+            setattr(company, field, value)
+        if diff:
+            # Bid decisions rest on these facts: keep who changed what, and when.
+            s.add(
+                AuditLog(
+                    node="human_profile",
+                    tool="profile.update",
+                    input={
+                        "company_id": str(company_id),
+                        "user_id": str(user.user_id),
+                        "changes": diff,
+                    },
+                    output_summary=", ".join(sorted(diff)),
+                )
+            )
+        try:
+            await s.commit()
+        except IntegrityError as exc:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "This GSTIN is already registered to another company."
+            ) from exc
         await s.refresh(company)
         return await _view(s, company)
+
+
+_MASKED = {"gstin", "pan", "udyam_no"}
+
+
+def _audit_change(field: str, before: Any, after: Any) -> dict[str, Any]:
+    """{from, to} for the audit log; identity numbers masked, money as text."""
+
+    def show(v: Any) -> Any:
+        if field in _MASKED:
+            return india.mask(v)
+        if isinstance(v, Decimal | MsmeCategory):
+            return str(v)
+        return v
+
+    return {"from": show(before), "to": show(after)}
 
 
 # --- documents -------------------------------------------------------------------------
@@ -471,7 +590,7 @@ def _doc_view(d: CompanyDocument) -> DocumentView:
 
 
 @router.get("/{company_id}/documents")
-async def list_documents(company_id: uuid.UUID, sessions: Sessions) -> DocumentsView:
+async def list_documents(company_id: OwnCompany, sessions: Sessions) -> DocumentsView:
     async with sessions() as s:
         await _company(s, company_id)
         docs = await s.scalars(
@@ -525,7 +644,7 @@ async def _read_upload(file: UploadFile) -> tuple[bytes, str]:
 
 @router.post("/{company_id}/documents", status_code=status.HTTP_201_CREATED)
 async def upload_document(
-    company_id: uuid.UUID,
+    company_id: OwnCompany,
     sessions: Sessions,
     store: Store,
     file: Annotated[UploadFile, File()],
@@ -577,7 +696,7 @@ async def upload_document(
 
 @router.get("/{company_id}/documents/{document_id}/file")
 async def document_file(
-    company_id: uuid.UUID, document_id: uuid.UUID, sessions: Sessions, store: Store
+    company_id: OwnCompany, document_id: uuid.UUID, sessions: Sessions, store: Store
 ) -> Response:
     async with sessions() as s:
         doc = await s.get(CompanyDocument, document_id)
@@ -611,7 +730,7 @@ def _project_view(p: PastProject) -> ProjectView:
 
 
 @router.get("/{company_id}/projects")
-async def list_projects(company_id: uuid.UUID, sessions: Sessions) -> list[ProjectView]:
+async def list_projects(company_id: OwnCompany, sessions: Sessions) -> list[ProjectView]:
     async with sessions() as s:
         await _company(s, company_id)
         rows = await s.scalars(
@@ -623,7 +742,7 @@ async def list_projects(company_id: uuid.UUID, sessions: Sessions) -> list[Proje
 
 
 @router.post("/{company_id}/projects", status_code=status.HTTP_201_CREATED)
-async def add_project(company_id: uuid.UUID, body: ProjectIn, sessions: Sessions) -> ProjectView:
+async def add_project(company_id: OwnCompany, body: ProjectIn, sessions: Sessions) -> ProjectView:
     async with sessions() as s:
         await _company(s, company_id)
         project = PastProject(company_id=company_id, **body.model_dump())
@@ -649,7 +768,7 @@ def _inr_short(v: Decimal) -> str:
 
 
 @router.get("/{company_id}/dashboard")
-async def dashboard(company_id: uuid.UUID, sessions: Sessions) -> Dashboard:
+async def dashboard(company_id: OwnCompany, sessions: Sessions) -> Dashboard:
     now = datetime.now(UTC)
     min_score = get_settings().digest_min_score
     async with sessions() as s:
@@ -744,7 +863,7 @@ async def dashboard(company_id: uuid.UUID, sessions: Sessions) -> Dashboard:
 
 @router.get("/{company_id}/activity")
 async def activity(
-    company_id: uuid.UUID,
+    company_id: OwnCompany,
     sessions: Sessions,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[ActivityItem]:
@@ -797,7 +916,7 @@ async def activity(
 
         fetched = await s.execute(
             select(Tender.source, func.count(), func.max(Tender.created_at))
-            .where(Tender.created_at >= since)
+            .where(Tender.created_at >= since, visible_tenders(company_id))
             .group_by(Tender.source)
         )
         rows = fetched.all()
@@ -894,13 +1013,53 @@ async def activity(
                 )
             )
 
+        edits = await s.scalars(
+            select(AuditLog)
+            .where(
+                AuditLog.tool == "profile.update",
+                AuditLog.input["company_id"].astext == str(company_id),
+                AuditLog.created_at >= since,
+            )
+            .order_by(AuditLog.created_at.desc())
+            .limit(5)
+        )
+        for edit in edits:
+            fields = sorted((edit.input or {}).get("changes", {}))
+            labels = [PROFILE_FIELD_LABELS.get(f, f.replace("_", " ")) for f in fields]
+            items.append(
+                ActivityItem(
+                    at=edit.created_at,
+                    kind="profile",
+                    text="Company profile updated",
+                    detail=", ".join(labels) or None,
+                )
+            )
+
     items.sort(key=lambda i: i.at, reverse=True)
     return items[:limit]
 
 
+PROFILE_FIELD_LABELS = {
+    "gstin": "GSTIN",
+    "pan": "PAN",
+    "udyam_no": "Udyam number",
+    "msme_category": "MSME category",
+    "state": "registered state",
+    "net_worth": "net worth",
+    "annual_turnover": "turnover",
+    "founded_year": "year founded",
+    "contact_name": "contact name",
+    "name": "company name",
+    "min_tender_value": "minimum tender value",
+    "max_tender_value": "maximum tender value",
+    "notify_email": "digest email",
+    "telegram_chat_id": "Telegram chat",
+}
+
+
 @router.get("/{company_id}/analyses")
 async def list_analyses(
-    company_id: uuid.UUID,
+    company_id: OwnCompany,
     sessions: Sessions,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[AnalysisSummary]:

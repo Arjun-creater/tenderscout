@@ -106,6 +106,7 @@ export function groupByDay<T>(items: T[], at: (item: T) => string): Array<{ day:
  */
 export function attachHint(source: string, pdfStatus: string): string {
   if (pdfStatus === "failed") return "PDF unreadable: attach a text-based copy";
+  if (pdfStatus === "rejected") return "The attached PDF isn't a tender: attach the right one";
   if (source === "cppp" || source === "state") {
     return `${sourceLabel(source)} needs a CAPTCHA to download`;
   }

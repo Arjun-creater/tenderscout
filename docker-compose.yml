@@ -203,13 +203,12 @@ services:
     build:
       context: apps/web
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:${API_PORT:-8000}}
+        API_URL: http://api:8000  # the /api rewrite target, fixed at build time
     image: tenderscout-web
     environment:
       # Server Components call the API over the compose network; the browser
-      # uses NEXT_PUBLIC_API_URL (baked in above), which must reach the host port.
+      # calls /api on the web origin, which the server forwards (next.config.ts).
       API_URL: http://api:8000
-      COMPANY_ID: ${COMPANY_ID:-}
     ports: ["${WEB_PORT:-3000}:3000"]
     depends_on:
       api:

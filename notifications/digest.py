@@ -46,23 +46,26 @@ class DigestResult:
     status: str  # sent | failed | no_channel
 
 
+def smtp_config(s: Settings) -> SmtpConfig | None:
+    """SMTP settings, or None when SMTP_HOST is unset (email is then skipped)."""
+    if not s.smtp_host:
+        return None
+    return SmtpConfig(
+        host=s.smtp_host,
+        port=s.smtp_port,
+        username=s.smtp_username,
+        password=s.smtp_password.get_secret_value() if s.smtp_password else None,
+        starttls=s.smtp_starttls,
+        sender=s.smtp_from,
+    )
+
+
 def build_channels(s: Settings) -> list[Channel]:
     channels: list[Channel] = []
     if s.telegram_bot_token:
         channels.append(TelegramChannel(s.telegram_bot_token.get_secret_value()))
-    if s.smtp_host:
-        channels.append(
-            EmailChannel(
-                SmtpConfig(
-                    host=s.smtp_host,
-                    port=s.smtp_port,
-                    username=s.smtp_username,
-                    password=s.smtp_password.get_secret_value() if s.smtp_password else None,
-                    starttls=s.smtp_starttls,
-                    sender=s.smtp_from,
-                )
-            )
-        )
+    if cfg := smtp_config(s):
+        channels.append(EmailChannel(cfg))
     return channels
 
 

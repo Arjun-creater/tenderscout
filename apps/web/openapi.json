@@ -65,7 +65,8 @@
               "fetch",
               "matching",
               "analysis",
-              "digest"
+              "digest",
+              "profile"
             ],
             "title": "Kind",
             "type": "string"
@@ -683,8 +684,24 @@
       },
       "CompanyUpdate": {
         "additionalProperties": false,
-        "description": "Only the fields sent are changed. GSTIN, PAN and Udyam number are\nidentity documents and are not editable here.",
+        "description": "Only the fields sent are changed; an empty string clears a text field.\n\nBusiness details (identity numbers, category, turnover, net worth) are\nwhat the person declares. The checkers still look for the documents that\nprove them (a CA certificate for turnover, a valid Udyam certificate for\nan MSE waiver), and each change is written to audit_log.",
         "properties": {
+          "annual_turnover": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TurnoverYearIn"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replaces every year on record.",
+            "title": "Annual Turnover"
+          },
           "contact_name": {
             "anyOf": [
               {
@@ -710,6 +727,17 @@
               }
             ],
             "title": "Founded Year"
+          },
+          "gstin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gstin"
           },
           "keywords": {
             "anyOf": [
@@ -758,6 +786,16 @@
             ],
             "title": "Min Tender Value"
           },
+          "msme_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MsmeCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "anyOf": [
               {
@@ -770,6 +808,20 @@
               }
             ],
             "title": "Name"
+          },
+          "net_worth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Worth"
           },
           "notify_email": {
             "anyOf": [
@@ -800,6 +852,17 @@
             ],
             "title": "Operating States"
           },
+          "pan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pan"
+          },
           "sectors": {
             "anyOf": [
               {
@@ -817,6 +880,17 @@
             ],
             "title": "Sectors"
           },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
           "telegram_chat_id": {
             "anyOf": [
               {
@@ -829,6 +903,17 @@
               }
             ],
             "title": "Telegram Chat Id"
+          },
+          "udyam_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Udyam No"
           }
         },
         "title": "CompanyUpdate",
@@ -1461,6 +1546,31 @@
         "title": "HumanDecision",
         "type": "string"
       },
+      "Login": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "title": "Password",
+            "type": "string"
+          },
+          "remember": {
+            "default": false,
+            "title": "Remember",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "Login",
+        "type": "object"
+      },
       "MatchRunView": {
         "properties": {
           "after_embedding": {
@@ -1742,6 +1852,7 @@
               "available",
               "processing",
               "parsed",
+              "rejected",
               "failed"
             ],
             "title": "Pdf Status",
@@ -1854,6 +1965,41 @@
         "title": "MatchingDefaults",
         "type": "object"
       },
+      "Me": {
+        "properties": {
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "company_name": {
+            "title": "Company Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "full_name",
+          "company_id",
+          "company_name"
+        ],
+        "title": "Me",
+        "type": "object"
+      },
       "MissingDocumentView": {
         "properties": {
           "analysis_id": {
@@ -1923,7 +2069,8 @@
           "pending",
           "processing",
           "parsed",
-          "failed"
+          "failed",
+          "rejected"
         ],
         "title": "ParseStatus",
         "type": "string"
@@ -2144,6 +2291,41 @@
         "title": "Recommendation",
         "type": "string"
       },
+      "ResetConfirm": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "title": "Password",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 200,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ],
+        "title": "ResetConfirm",
+        "type": "object"
+      },
+      "ResetRequest": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "ResetRequest",
+        "type": "object"
+      },
       "Savings": {
         "properties": {
           "baseline_reference_cost_usd": {
@@ -2223,6 +2405,82 @@
           "baseline_reference_cost_usd"
         ],
         "title": "Savings",
+        "type": "object"
+      },
+      "SessionOut": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "remember": {
+            "title": "Remember",
+            "type": "boolean"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expires_at",
+          "remember"
+        ],
+        "title": "SessionOut",
+        "type": "object"
+      },
+      "Signup": {
+        "properties": {
+          "company_name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Company Name",
+            "type": "string"
+          },
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "mobile": {
+            "anyOf": [
+              {
+                "pattern": "^[6-9]\\d{9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "10 digits, without +91.",
+            "title": "Mobile"
+          },
+          "password": {
+            "maxLength": 128,
+            "title": "Password",
+            "type": "string"
+          },
+          "wants_telegram_digest": {
+            "default": false,
+            "title": "Wants Telegram Digest",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "full_name",
+          "email",
+          "company_name",
+          "password"
+        ],
+        "title": "Signup",
         "type": "object"
       },
       "StartAnalysis": {
@@ -2305,8 +2563,26 @@
             ],
             "title": "Page Count"
           },
+          "parse_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed or was rejected, in words for the uploader.",
+            "title": "Parse Error"
+          },
           "parse_status": {
             "$ref": "#/components/schemas/ParseStatus"
+          },
+          "uploaded_by_you": {
+            "default": false,
+            "description": "Your company uploaded it, so you may \"Analyse anyway\" or delete it.",
+            "title": "Uploaded By You",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2411,13 +2687,20 @@
             ],
             "title": "Organization"
           },
+          "owned": {
+            "default": false,
+            "description": "Your company's private upload: only you see it, and you may delete it.",
+            "title": "Owned",
+            "type": "boolean"
+          },
           "pdf_status": {
-            "description": "none / available / processing / parsed / failed. Analysable when parsed, or available (the analysis downloads the PDF first).",
+            "description": "none / available / processing / parsed / rejected / failed. Analysable when parsed, or available (the analysis downloads the PDF first).",
             "enum": [
               "none",
               "available",
               "processing",
               "parsed",
+              "rejected",
               "failed"
             ],
             "title": "Pdf Status",
@@ -2507,6 +2790,33 @@
           "turnover"
         ],
         "title": "TurnoverYear",
+        "type": "object"
+      },
+      "TurnoverYearIn": {
+        "properties": {
+          "financial_year": {
+            "description": "e.g. \"2024-25\" (April 2024 to March 2025).",
+            "title": "Financial Year",
+            "type": "string"
+          },
+          "turnover": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Turnover"
+          }
+        },
+        "required": [
+          "financial_year",
+          "turnover"
+        ],
+        "title": "TurnoverYearIn",
         "type": "object"
       },
       "UploadResponse": {
@@ -2851,8 +3161,200 @@
         ]
       }
     },
+    "/auth/login": {
+      "post": {
+        "operationId": "login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "logout_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "operationId": "me_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/password-reset": {
+      "post": {
+        "description": "Always 202, account or not; the email goes out after the response, so\nthe response time doesn't reveal whether the account exists either.",
+        "operationId": "request_reset_auth_password_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/password-reset/confirm": {
+      "post": {
+        "operationId": "confirm_reset_auth_password_reset_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/signup": {
+      "post": {
+        "operationId": "signup_auth_signup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Signup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Signup",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/companies": {
       "get": {
+        "description": "Your company, as a list (one today; room for consultants with several).",
         "operationId": "list_companies_companies_get",
         "responses": {
           "200": {
@@ -3233,21 +3735,21 @@
         "parameters": [
           {
             "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
             "name": "document_id",
             "required": true,
             "schema": {
               "format": "uuid",
               "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
               "type": "string"
             }
           }
@@ -3576,7 +4078,7 @@
     },
     "/matching/savings": {
       "get": {
-        "description": "Totals over finished runs: what the cheap filters saved.",
+        "description": "Totals over your company's finished runs: what the cheap filters saved.",
         "operationId": "savings_matching_savings_get",
         "parameters": [
           {
@@ -3705,7 +4207,7 @@
     },
     "/tenders/upload": {
       "post": {
-        "description": "Upload a tender PDF. Returns 202 and processes it in the background.\n\nManual tenders are keyed by the file's sha256, so uploading the same PDF\ntwice returns the existing tender (200, duplicate=true) instead of a copy.",
+        "description": "Upload a tender PDF. Returns 202 and processes it in the background.\n\nThe tender is private to your company. It is keyed by the file's sha256\nand your company, so uploading the same PDF twice returns your existing\ntender (200, duplicate=true) instead of a copy; another company uploading\nthe same file gets its own private copy.",
         "operationId": "upload_tender_tenders_upload_post",
         "requestBody": {
           "content": {
@@ -3746,6 +4248,41 @@
       }
     },
     "/tenders/{tender_id}": {
+      "delete": {
+        "description": "Delete a tender your company uploaded, with everything made from it:\nits PDFs, text chunks and embeddings, analyses, matches and flags.\n\nFetched tenders are shared, so nobody can delete them (403). The audit log\nkeeps its rows (with the analysis link cleared): it's the record of what\nthe agents did, and it holds summaries, not the document.",
+        "operationId": "delete_tender_tenders__tender_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tender_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tender Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Tender",
+        "tags": [
+          "tenders"
+        ]
+      },
       "get": {
         "operationId": "get_tender_tenders__tender_id__get",
         "parameters": [
@@ -3790,7 +4327,7 @@
     },
     "/tenders/{tender_id}/documents": {
       "post": {
-        "description": "Attach a corrigendum / annexure / BoQ to an existing tender.",
+        "description": "Attach a PDF to a tender you can see: the main document of a fetched\ntender whose portal won't serve it, or a corrigendum / annexure / BoQ.",
         "operationId": "add_document_tenders__tender_id__documents_post",
         "parameters": [
           {
@@ -3843,6 +4380,51 @@
       }
     },
     "/tenders/{tender_id}/documents/{document_id}": {
+      "delete": {
+        "description": "Remove a PDF you attached that was rejected or couldn't be read.\n\nLimited to those: a parsed document may already be cited by analyses\n(yours or, on a shared tender, other companies'). To remove everything of\nyour own upload, delete the tender instead.",
+        "operationId": "delete_document_tenders__tender_id__documents__document_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tender_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tender Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Document",
+        "tags": [
+          "tenders"
+        ]
+      },
       "get": {
         "operationId": "document_status_tenders__tender_id__documents__document_id__get",
         "parameters": [
@@ -3890,6 +4472,60 @@
           }
         },
         "summary": "Document Status",
+        "tags": [
+          "tenders"
+        ]
+      }
+    },
+    "/tenders/{tender_id}/documents/{document_id}/analyse-anyway": {
+      "post": {
+        "description": "Override the \"doesn't look like a tender\" check for a PDF you uploaded.\n\nThe check is a heuristic, so the uploader has the last word. The document\nis read again, this time without the check.",
+        "operationId": "analyse_anyway_tenders__tender_id__documents__document_id__analyse_anyway_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tender_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tender Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyse Anyway",
         "tags": [
           "tenders"
         ]

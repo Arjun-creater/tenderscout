@@ -15,6 +15,21 @@ export class ActionError extends Error {
   name = "ActionError";
 }
 
+/**
+ * The uploaded PDF didn't look like a tender (the API's check, before anything
+ * is embedded). Carries what the screen needs to offer "Analyse anyway".
+ */
+export class NotATenderError extends ActionError {
+  name = "NotATenderError";
+  constructor(
+    readonly tenderId: string,
+    readonly documentId: string,
+    reason: string,
+  ) {
+    super(reason);
+  }
+}
+
 /** What a 409 means differs per call, so each call says it. */
 function explain(status: number, detail: unknown, conflict?: string): string {
   if (status === 409 && conflict) return conflict;
@@ -132,6 +147,9 @@ export async function waitUntilParsed(
       }),
     );
     if (doc.parse_status === "parsed") return;
+    if (doc.parse_status === "rejected") {
+      throw new NotATenderError(tenderId, documentId, doc.parse_error ?? "This doesn't look like a tender document.");
+    }
     if (doc.parse_status === "failed") {
       throw new ActionError(`Couldn't read the PDF: ${doc.parse_error ?? "unknown error"}.`);
     }
@@ -140,6 +158,38 @@ export async function waitUntilParsed(
     }
     await sleep(intervalMs);
   }
+}
+
+/** Override the "not a tender" check for a PDF you uploaded: it's read again, unchecked. */
+export async function analyseAnyway(tenderId: string, documentId: string, client: Client = browserApi) {
+  return call(
+    () =>
+      client.POST("/tenders/{tender_id}/documents/{document_id}/analyse-anyway", {
+        params: { path: { tender_id: tenderId, document_id: documentId } },
+      }),
+    "This PDF is no longer waiting for a decision. Reload the page.",
+  );
+}
+
+/** Your own uploaded tender, with its PDFs, text and analyses. */
+export async function deleteTender(tenderId: string, client: Client = browserApi): Promise<void> {
+  await call(async () => {
+    const r = await client.DELETE("/tenders/{tender_id}", { params: { path: { tender_id: tenderId } } });
+    return { ...r, data: r.response.ok ? null : undefined };
+  });
+}
+
+/** A rejected or unreadable PDF you attached to a tender. */
+export async function deleteDocument(tenderId: string, documentId: string, client: Client = browserApi): Promise<void> {
+  await call(
+    async () => {
+      const r = await client.DELETE("/tenders/{tender_id}/documents/{document_id}", {
+        params: { path: { tender_id: tenderId, document_id: documentId } },
+      });
+      return { ...r, data: r.response.ok ? null : undefined };
+    },
+    "Only a rejected or unreadable PDF can be removed.",
+  );
 }
 
 export async function getAnalysis(analysisId: string, client: Client = browserApi) {

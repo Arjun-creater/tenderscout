@@ -60,6 +60,9 @@ class ParseStatus(StrEnum):
     PROCESSING = "processing"
     PARSED = "parsed"
     FAILED = "failed"
+    # Read, but it doesn't look like a tender (ingestion/tender_check.py): not
+    # chunked or embedded unless the uploader says "analyse anyway".
+    REJECTED = "rejected"
 
 
 class AnalysisStatus(StrEnum):

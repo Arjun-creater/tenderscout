@@ -5,6 +5,7 @@ import smtplib
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from email.message import EmailMessage
 
 import httpx
 import pytest
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from db.models import AuditLog, Company, Match, Tender
 from db.models.enums import TenderStatus
+from notifications import channels
 from notifications.channels import (
     EmailChannel,
     FakeChannel,
@@ -117,14 +119,17 @@ async def test_email_message_and_smtp_errors(monkeypatch: pytest.MonkeyPatch) ->
     ch = EmailChannel(SmtpConfig("smtp.example", 587, None, None, True, "TS <ts@x.example>"))
     to = Recipient("Co", None, "owner@co.example")
     digest = build_digest("Co", [item()], app_url="https://app.example", now=NOW)
-    msg = ch._message(to, digest)
+    sent: list[EmailMessage] = []
+    monkeypatch.setattr(channels, "_send_sync", lambda _cfg, msg: sent.append(msg))
+    await ch.send(to, digest)
+    (msg,) = sent
     assert msg["To"] == "owner@co.example" and msg["Subject"] == digest.subject
     assert [p.get_content_type() for p in msg.iter_parts()] == ["text/plain", "text/html"]
 
-    def refuse(_: object) -> None:
+    def refuse(_cfg: object, _msg: object) -> None:
         raise smtplib.SMTPRecipientsRefused({"owner@co.example": (550, b"no")})
 
-    monkeypatch.setattr(ch, "_send_sync", refuse)
+    monkeypatch.setattr(channels, "_send_sync", refuse)
     with pytest.raises(NotifyError, match="SMTP error"):
         await ch.send(to, digest)
 

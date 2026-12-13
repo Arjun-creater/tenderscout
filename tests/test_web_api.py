@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.match_runner import MatchSettings, run_matching
@@ -15,7 +16,7 @@ from apps.api.main import create_app
 from core.embeddings import FakeEmbedder
 from core.storage import InMemoryObjectStore, get_object_store
 from core.tasks import FakeTaskQueue, get_task_queue
-from db.models import Analysis, AuditLog, DocumentFlag, Tender
+from db.models import Analysis, AuditLog, Company, DocumentFlag, Tender
 from db.models.enums import AnalysisStatus, CompanyDocType, Recommendation, TenderSource
 from db.session import get_session, get_sessions
 from ingestion.listing import ensure_listing_embeddings
@@ -23,6 +24,7 @@ from mcp_servers.common.deps import ServerDeps
 from mcp_servers.company_mcp.server import create_server as company_server
 from mcp_servers.tender_mcp.server import create_server as tender_server
 from scripts.demo_listings import seed_listings
+from tests.api_auth import log_in_as_demo
 from tests.match_fakes import match_llm
 
 pytestmark = pytest.mark.db
@@ -35,6 +37,7 @@ async def api(
     sessions: async_sessionmaker[AsyncSession], store: InMemoryObjectStore
 ) -> AsyncIterator[AsyncClient]:
     app = create_app()
+    log_in_as_demo(app, sessions)
 
     async def session() -> AsyncIterator[AsyncSession]:
         async with sessions() as s:
@@ -97,10 +100,99 @@ async def test_edit_preferences(api: AsyncClient, demo: dict[str, uuid.UUID]) ->
     assert (
         await api.patch(company_url(demo), json={"min_tender_value": "40000000"})
     ).status_code == 422
-    # Identity numbers are not editable here.
     assert (await api.patch(company_url(demo), json={"gstin": "X"})).status_code == 422
     assert (await api.patch(company_url(demo), json={"notify_email": "nope"})).status_code == 422
     assert (await api.patch(company_url(demo), json={"telegram_chat_id": "abc"})).status_code == 422
+
+
+async def test_edit_business_details_is_validated_and_audited(
+    api: AsyncClient, demo: dict[str, uuid.UUID], sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    r = await api.patch(
+        company_url(demo),
+        json={
+            "gstin": "07fghij5678k1z2",  # upper-cased
+            "pan": "FGHIJ5678K",
+            "udyam_no": "UDYAM-DL-07-0099999",
+            "msme_category": "micro",
+            "state": "Haryana",
+            "net_worth": "4500000",
+            "annual_turnover": [
+                {"financial_year": "2025-26", "turnover": "7000000"},
+                {"financial_year": "2024-25", "turnover": "6100000"},
+                {"financial_year": "2023-24", "turnover": "5600000"},
+            ],
+        },
+    )
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["gstin"] == "07FGHIJ5678K1Z2" and p["msme_category"] == "micro"
+    assert [y["financial_year"] for y in p["annual_turnover"]] == ["2025-26", "2024-25", "2023-24"]
+    # The average the checkers use moves with the new years (61+56+70)/3 lakh.
+    assert Decimal(p["average_turnover_last_3_fy"]).quantize(Decimal(1)) == Decimal("6233333")
+
+    async with sessions() as s:
+        audit = await s.scalar(
+            select(AuditLog).where(AuditLog.tool == "profile.update").order_by(AuditLog.id.desc())
+        )
+    assert audit is not None
+    changes = audit.input["changes"]
+    assert audit.input["company_id"] == str(demo["company"])
+    # Identity numbers are masked in the log; the values are on the company row.
+    assert changes["gstin"]["to"] == "07F••••••Z2" and "FGHIJ5678K" not in str(changes)
+    assert changes["net_worth"]["to"] == "4500000"
+    assert changes["state"] == {"from": "Delhi", "to": "Haryana"}
+
+    feed = (await api.get(company_url(demo, "/activity"))).json()
+    edit = next(i for i in feed if i["kind"] == "profile")
+    assert "turnover" in edit["detail"] and "GSTIN" in edit["detail"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"gstin": "07FGHIJ5678K1Z"},  # 14 characters
+        {"pan": "FGHI5678K"},
+        {"udyam_no": "UDYAM-DL-7-99999"},
+        {"msme_category": "large"},
+        {"state": "Atlantis"},
+        {"annual_turnover": [{"financial_year": "2024-26", "turnover": "1"}]},
+        {"annual_turnover": [{"financial_year": "2024-25", "turnover": "-1"}]},
+        {
+            "annual_turnover": [
+                {"financial_year": "2024-25", "turnover": "1"},
+                {"financial_year": "2024-25", "turnover": "2"},
+            ]
+        },
+    ],
+)
+async def test_business_details_validation(
+    api: AsyncClient, demo: dict[str, uuid.UUID], body: dict[str, object]
+) -> None:
+    assert (await api.patch(company_url(demo), json=body)).status_code == 422
+
+
+async def test_pan_must_match_the_gstin_and_gstins_are_unique(
+    api: AsyncClient, demo: dict[str, uuid.UUID], sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    # The stored GSTIN embeds ABCDE1234F: a different PAN alone is refused.
+    r = await api.patch(company_url(demo), json={"pan": "ZZZZZ9999Z"})
+    assert r.status_code == 422 and "doesn't match the GSTIN" in r.text
+
+    async with sessions() as s:
+        s.add(Company(name="Other Co", gstin="27KLMNO1234P1Z9"))
+        await s.commit()
+    taken = await api.patch(
+        company_url(demo), json={"gstin": "27KLMNO1234P1Z9", "pan": "KLMNO1234P"}
+    )
+    assert taken.status_code == 409 and "already registered" in taken.json()["detail"]
+
+
+async def test_clearing_turnover_and_identity(api: AsyncClient, demo: dict[str, uuid.UUID]) -> None:
+    r = await api.patch(company_url(demo), json={"annual_turnover": [], "udyam_no": ""})
+    p = r.json()
+    assert p["annual_turnover"] == [] and p["average_turnover_last_3_fy"] is None
+    assert p["udyam_no"] is None
 
 
 # --- documents and projects ------------------------------------------------------------
