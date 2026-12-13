@@ -55,6 +55,32 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### Either/or criteria, MSE exemptions, other parties' criteria (Phase 10a)
+
+Found by the hard eval suite: each made a qualified company look "no bid".
+- **Extraction v3 records them as data.** `alternative_group` labels the
+  options of one either/or criterion; `waived_for` lists the enterprise
+  categories exempt from a criterion; criteria about another party (an OEM's
+  turnover) become "other", with no bidder thresholds, so they go to a person
+  instead of being compared with the bidder's own turnover.
+- **One rules module, used by the product and the eval oracle**
+  (`agents/criteria.py`). Before, the oracle had its own copy of these rules,
+  so the eval would have checked the labels against a policy the product
+  didn't have.
+- **A waiver needs the Udyam certificate, not just the category.** Being
+  "micro" in the profile is a claim; the buyer will ask for the registration.
+- **Alternatives reuse "superseded".** The options the company doesn't need
+  are set aside with `superseded_by` = the best option, like a corrigendum's
+  replaced criterion, so scoring and the checklist needed no new case. Best =
+  met, then missing document (fixable), then unclear, then not met; ties go to
+  a verified quote. It runs in the aggregator, which has every checker's
+  results; each checker also resolves locally so a set-aside option doesn't
+  flag missing documents.
+- **Reconcile never links options of one group as a contradiction,** even
+  on different pages.
+- **For the extraction metrics, a set-aside option still counts as
+  extracted:** it was read correctly; the company is just judged on another.
+
 ### Tracing (Phase 9a)
 
 - **OpenTelemetry, not a vendor SDK.** `core/tracing.py` emits standard spans

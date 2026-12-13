@@ -16,18 +16,20 @@ from agents.prompts import (
     experience_similarity_v1,
     extract_requirements_v1,
     extract_requirements_v2,
+    extract_requirements_v3,
     match_rerank_v1,
     qa_v1,
     risk_analysis_v1,
 )
 from agents.prompts.base import VersionedPrompt
 
-PROMPT_SET = "bid-v3"  # v3: extract_requirements@v2, draft_documents@v2 (Phase 5.1)
+PROMPT_SET = "bid-v4"  # v4: extract_requirements@v3 (Phase 10)
+# v3: extract_requirements@v2, draft_documents@v2 (Phase 5.1)
 # v2: added qa@v1 and draft_documents@v1
 # The matching graph's prompts, stored in match_runs.prompt_version and matches.
 MATCH_PROMPT_SET = "match-v1"
 
-EXTRACT_REQUIREMENTS = extract_requirements_v2.PROMPT
+EXTRACT_REQUIREMENTS = extract_requirements_v3.PROMPT
 EXPERIENCE_SIMILARITY = experience_similarity_v1.PROMPT
 RISK_ANALYSIS = risk_analysis_v1.PROMPT
 QA = qa_v1.PROMPT
@@ -38,6 +40,7 @@ MATCH_RERANK = match_rerank_v1.PROMPT
 ALL_PROMPTS: list[VersionedPrompt] = [  # type: ignore[type-arg]
     extract_requirements_v1.PROMPT,
     extract_requirements_v2.PROMPT,
+    extract_requirements_v3.PROMPT,
     experience_similarity_v1.PROMPT,
     risk_analysis_v1.PROMPT,
     qa_v1.PROMPT,

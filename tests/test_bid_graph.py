@@ -13,7 +13,7 @@ from agents.bid_graph import PARALLEL_BRANCHES, build_bid_graph
 from agents.checkpoint import make_serializer
 from agents.nodes.load import AnalysisError
 from agents.prompts import PROMPT_SET
-from agents.prompts.extract_requirements_v2 import ExtractionOutput
+from agents.prompts.extract_requirements_v3 import ExtractionOutput
 from agents.runner import AnalysisOutcome, run_bid_analysis
 from agents.state import CheckStatus, RequirementCategory
 from core.llm import LLMRefusalError
@@ -162,7 +162,7 @@ async def test_run_is_saved_with_model_prompt_and_audit(
     # LLM calls, audited by BidContext.ask, with model, tokens and cost
     llm_rows = [a for a in audit if a.tool.startswith("llm.")]
     assert {a.tool for a in llm_rows} == {
-        "llm.extract_requirements@v2",
+        "llm.extract_requirements@v3",
         "llm.experience_similarity@v1",
         "llm.risk_analysis@v1",
     }

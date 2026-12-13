@@ -139,6 +139,18 @@ def pair(predictions: list[dict[str, Any]], labels: list[ExpectedRequirement]) -
     )
 
 
+def _extracted(req: dict[str, Any], record: dict[str, Any]) -> bool:
+    """Counts as an extracted requirement: active, or an either/or option set
+    aside only because another option of its group was met better (it was
+    read correctly; the company is just judged on the other one)."""
+    if req.get("superseded_by") is None:
+        return True
+    group = (req.get("alternative_group") or "").strip().lower()
+    by_id = {r["id"]: r for r in record.get("requirements", [])}
+    winner = by_id.get(req["superseded_by"], {})
+    return bool(group) and (winner.get("alternative_group") or "").strip().lower() == group
+
+
 def is_stale(pred: dict[str, Any], key: str, superseded: list[ExpectedRequirement]) -> bool:
     """An unmatched prediction that states a criterion a corrigendum replaced."""
     return any(label_key(s) == key and params_match(pred, s, key) for s in superseded)
@@ -195,7 +207,7 @@ def score_run(
         "llm_calls": len(usage),
         "cost_usd": sum(float(c) for c in costs) if costs else None,
     }
-    preds = [r for r in record.get("requirements", []) if r.get("superseded_by") is None]
+    preds = [r for r in record.get("requirements", []) if _extracted(r, record)]
     p = pair(preds, tender.active)
     superseded = [r for r in tender.requirements if r.superseded]
     docs: dict[str, str] = record.get("documents", {})

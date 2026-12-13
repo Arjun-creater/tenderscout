@@ -156,7 +156,9 @@ def assess(
             doc_type=r.missing_doc_type, requirement_id=r.requirement_id, reason=r.reason
         )
         for r in results
-        if r.status is CheckStatus.MISSING_DOC and r.missing_doc_type is not None
+        if r.status is CheckStatus.MISSING_DOC
+        and r.missing_doc_type is not None
+        and r.requirement_id in reqs  # not for a set-aside alternative or replaced criterion
     ]
     cost = sum((u.cost_usd or Decimal(0) for u in usage), Decimal(0))
     reasons = blocking + review

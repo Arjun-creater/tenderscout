@@ -11,12 +11,8 @@ The oracle replaces only what an LLM does in a real run: reading the tender
 "similar work" (the labels say which project kinds count) and rating risks
 (a tender labelled high_risk gets one high risk).
 
-Two rules come from procurement practice, not from the checkers (the hard
-suite uses them, and the pipeline doesn't yet implement them):
-- waived_for: Micro/Small enterprises holding a valid Udyam certificate are
-  exempt from that criterion, so it counts as met;
-- alternative_group: options ("A or B or C"): the best-met option counts and
-  the others are set aside, like criteria a corrigendum replaced.
+MSE waivers (waived_for) and either/or criteria (alternative_group) use the
+product's own rules in agents/criteria.py, like everything else here.
 
 Why: verdict accuracy then measures the LLM steps (did it read the tender
 right, did it judge similarity right), not disagreements about policy. If the
@@ -29,6 +25,7 @@ import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 
+from agents.criteria import resolve_alternatives, waiver_result
 from agents.nodes.checkers import check_certificate, check_financial, decide_experience
 from agents.prompts.experience_similarity_v1 import ProjectJudgement
 from agents.scoring import assess
@@ -92,6 +89,8 @@ def as_requirement(label: ExpectedRequirement, tender: TenderLabel) -> Requireme
         experience_years=label.experience_years,
         government_clients_only=label.government_clients_only,
         doc_type=label.doc_type,
+        alternative_group=label.alternative_group,
+        waived_for=list(label.waived_for),
         superseded_by="corrigendum" if label.superseded else None,
         conflicts_with=group,
     )
@@ -183,15 +182,14 @@ def expected_results(tender: TenderLabel, c: EvalCompany, today: date) -> list[C
     on = today + timedelta(days=tender.deadline_days)  # eligibility is judged at the deadline
     results = []
     docs = _documents(c, today, on)
-    holds_udyam = any(d.doc_type == "udyam" and d.status != "expired" for d in docs)
+    profile = _profile(c)
     for label in tender.active:
         req = as_requirement(label, tender)
-        if c.msme_category in label.waived_for and holds_udyam:
-            checker = CHECKER.get(label.kind, "manual")
-            reason = "Waived for Micro and Small Enterprises with a Udyam certificate."
-            results.append(CheckResult.for_requirement(req, checker, CheckStatus.MET, reason))
+        # The product's own MSE-waiver rule (agents/criteria.py).
+        if waived := waiver_result(req, profile, docs, CHECKER.get(label.kind, "manual")):
+            results.append(waived)
         elif label.kind in ("turnover", "net_worth"):
-            results.append(check_financial(req, _profile(c)))
+            results.append(check_financial(req, profile))
         elif label.kind == "certificate":
             results.append(check_certificate(req, docs))
         elif label.kind == "experience":
@@ -203,29 +201,11 @@ def expected_results(tender: TenderLabel, c: EvalCompany, today: date) -> list[C
     return results
 
 
-# Best first: which of a set of alternatives the company should be judged on.
-_BEST = [CheckStatus.MET, CheckStatus.MISSING_DOC, CheckStatus.UNCLEAR, CheckStatus.NOT_MET]
-
-
 def expected_assessment(tender: TenderLabel, c: EvalCompany, today: date) -> Assessment:
     requirements = [as_requirement(r, tender) for r in tender.requirements]
     results = expected_results(tender, c, today)
-    # Alternatives ("3 orders of 40% OR 2 of 50%"): the company needs only the
-    # one it meets best; the others are set aside like superseded criteria.
-    status = {r.requirement_id: r.status for r in results}
-    groups: dict[str, list[str]] = {}
-    for label in tender.active:
-        if label.alternative_group:
-            groups.setdefault(label.alternative_group, []).append(label.id)
-    dropped: dict[str, str] = {}
-    for ids in groups.values():
-        best = min(ids, key=lambda i: _BEST.index(status[i]))
-        dropped |= {i: best for i in ids if i != best}
-    requirements = [
-        r.model_copy(update={"superseded_by": dropped[r.id]}) if r.id in dropped else r
-        for r in requirements
-    ]
-    results = [r for r in results if r.requirement_id not in dropped]
+    # Either/or criteria: the product's own rule (agents/criteria.py).
+    requirements = resolve_alternatives(requirements, results)
     risks = (
         [
             Risk(

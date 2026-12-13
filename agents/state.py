@@ -22,7 +22,7 @@ from typing import Annotated, Literal, Required, TypedDict
 from pydantic import BaseModel, Field
 
 from core.llm import Usage
-from db.models.enums import CompanyDocType, HumanDecision, Recommendation
+from db.models.enums import CompanyDocType, HumanDecision, MsmeCategory, Recommendation
 from mcp_servers.tender_mcp.schemas import ScreenResult, TenderDetail
 
 
@@ -82,6 +82,15 @@ class Requirement(Cited):
     government_clients_only: bool = False
     similar_work: str | None = None
     doc_type: CompanyDocType | None = None
+    # Extraction v3 (agents/criteria.py). Defaults keep older checkpoints loadable.
+    alternative_group: str | None = Field(
+        default=None,
+        description="Same label on each option of an either/or criterion; only one is needed.",
+    )
+    waived_for: list[MsmeCategory] = Field(
+        default_factory=list,
+        description="Enterprise categories exempt from this criterion with a Udyam registration.",
+    )
     # Set by reconcile_requirements (agents/reconcile.py), after the citation
     # check. All default to "nothing found", so older checkpoints still load.
     conflict_label: str | None = Field(

@@ -22,6 +22,10 @@ export interface Requirement {
   superseded_by?: string | null;
   superseded_reason?: string | null;
   conflicts_with?: string[];
+  /** Same label on each option of an either/or rule: only one is needed. */
+  alternative_group?: string | null;
+  /** Enterprise categories exempt from this rule with a Udyam registration. */
+  waived_for?: string[];
 }
 
 export interface CheckResult {
@@ -232,18 +236,30 @@ export interface EligibilityRow {
 
 /**
  * One row per requirement still in force. Requirements a corrigendum
- * replaced are listed separately, with what replaced them: hiding them
- * would make the agent's work impossible to check.
+ * replaced, and options of an either/or rule the company doesn't need
+ * (another option is met better), are listed separately with the reason:
+ * hiding them would make the agent's work impossible to check.
  */
 export function eligibilityRows(reqs: Requirement[], checks: CheckResult[]) {
   const byReq = new Map(checks.map((c) => [c.requirement_id, c]));
+  const groupOf = new Map(reqs.map((r) => [r.id, r.alternative_group?.trim().toLowerCase() || null]));
   const rows: EligibilityRow[] = [];
   const replaced: Requirement[] = [];
+  const setAside: { req: Requirement; check?: CheckResult }[] = [];
   for (const req of reqs) {
-    if (req.superseded_by) replaced.push(req);
+    const group = groupOf.get(req.id);
+    if (req.superseded_by && group && groupOf.get(req.superseded_by) === group) {
+      setAside.push({ req, check: byReq.get(req.id) });
+    } else if (req.superseded_by) replaced.push(req);
     else rows.push({ req, check: byReq.get(req.id), conflicts: req.conflicts_with ?? [] });
   }
-  return { rows, replaced };
+  return { rows, replaced, setAside };
+}
+
+/** "micro and small" for a waiver note. */
+export function waiverLabel(categories: string[] | undefined): string | null {
+  if (!categories?.length) return null;
+  return categories.length === 1 ? categories[0] : `${categories.slice(0, -1).join(", ")} and ${categories.at(-1)}`;
 }
 
 const SEVERITY_ORDER = { high: 0, medium: 1, low: 2 } as const;

@@ -22,7 +22,7 @@ from typing import Any
 
 from agents.citations import normalize, page_slice
 from agents.prompts.experience_similarity_v1 import ProjectJudgement, SimilarityOutput
-from agents.prompts.extract_requirements_v2 import ExtractedRequirement, ExtractionOutput
+from agents.prompts.extract_requirements_v3 import ExtractedRequirement, ExtractionOutput
 from agents.prompts.risk_analysis_v1 import ExtractedRisk, RiskOutput
 from agents.state import Severity
 from core.llm.fake import FakeLLM
@@ -73,6 +73,8 @@ def _extracted(label: ExpectedRequirement, ref: str, page: int) -> ExtractedRequ
         similar_work=KINDS_PREFIX + ",".join(label.work_kinds) if label.work_kinds else None,
         doc_type=label.doc_type,
         conflict_group=label.conflict_group,
+        alternative_group=label.alternative_group,
+        waived_for=list(label.waived_for),
     )
 
 

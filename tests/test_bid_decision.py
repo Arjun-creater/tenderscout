@@ -366,4 +366,4 @@ async def test_paused_run_resumes_from_postgres_in_a_new_process(
     assert done.state["qa"][0].found and len(done.state["drafts"]) == 3
     llm = day2.deps.llm
     assert isinstance(llm, FakeLLM)
-    assert "extract_requirements@v2" not in [c.prompt.ref for c in llm.calls]  # nothing redone
+    assert "extract_requirements@v3" not in [c.prompt.ref for c in llm.calls]  # nothing redone

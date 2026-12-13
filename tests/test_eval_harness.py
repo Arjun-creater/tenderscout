@@ -21,7 +21,8 @@ from ingestion.parsing.ocr import FakeOcr
 pytestmark = pytest.mark.db
 
 # T04: everyone can bid. T05: a corrigendum lowers the turnover threshold.
-TENDERS = [t for t in load_tenders() if t.id in ("T04", "T05")]
+# T33: either/or experience criteria. T35: criteria waived for MSEs.
+TENDERS = [t for t in load_tenders() if t.id in ("T04", "T05", "T33", "T35")]
 COMPANIES = load_companies()
 
 

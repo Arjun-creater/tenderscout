@@ -12,7 +12,7 @@ from agents.citations import CitationValidator
 from agents.context import BidContext
 from agents.nodes.passages import retrieve_passages
 from agents.prompts import EXTRACT_REQUIREMENTS
-from agents.prompts.extract_requirements_v2 import ExtractedRequirement
+from agents.prompts.extract_requirements_v3 import ExtractedRequirement
 from agents.reconcile import reconcile
 from agents.state import BidState, Requirement
 from db.models.enums import ParseStatus, TenderDocKind
@@ -81,6 +81,8 @@ def _to_requirement(n: int, x: ExtractedRequirement, refs: dict[str, ChunkHit]) 
         similar_work=x.similar_work,
         doc_type=x.doc_type,
         conflict_label=(x.conflict_group or "").strip() or None,
+        alternative_group=(x.alternative_group or "").strip() or None,
+        waived_for=x.waived_for,
     )
 
 

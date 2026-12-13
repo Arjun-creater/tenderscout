@@ -25,7 +25,9 @@ Rules, for requirements with the same key:
               corrigendum, so the two contradict each other (conflicts_with).
               Different values on the SAME page are left alone: that is
               usually a list of alternatives ("3 orders of 40%, or 2 of
-              50%, or 1 of 80%"), not a contradiction.
+              50%, or 1 of 80%"), not a contradiction; options the model
+              labelled with one alternative_group (extraction v3) are left
+              alone wherever they are.
 The model's own conflict labels (extraction v2) are added on top, so a clash
 is caught if either side sees it.
 
@@ -142,8 +144,19 @@ def _link(a: Requirement, b: Requirement) -> None:
 def _mark_conflicts(members: list[Requirement]) -> None:
     for i, a in enumerate(members):
         for b in members[i + 1 :]:
-            if criterion_values(a) != criterion_values(b) and _where(a) != _where(b):
+            if (
+                criterion_values(a) != criterion_values(b)
+                and _where(a) != _where(b)
+                and not _alternatives(a, b)
+            ):
                 _link(a, b)
+
+
+def _alternatives(a: Requirement, b: Requirement) -> bool:
+    """Options of one either/or criterion (extraction v3): different values by design."""
+    return bool(a.alternative_group) and (
+        (a.alternative_group or "").strip().lower() == (b.alternative_group or "").strip().lower()
+    )
 
 
 def _apply_model_labels(reqs: Iterable[Requirement]) -> None:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eligibilityRows, phase, type Requirement, sortRisks, steps, type Risk } from "./analysis";
+import { eligibilityRows, phase, type Requirement, sortRisks, steps, type Risk, waiverLabel } from "./analysis";
 
 type A = Parameters<typeof steps>[0];
 const a = (status: A["status"], recommendation: A["recommendation"] = null, decision: A["decision"] = null): A => ({
@@ -113,6 +113,28 @@ describe("eligibility rows", () => {
     expect(rows[1].conflicts).toEqual(["R4"]);
     expect(replaced.map((r) => r.id)).toEqual(["R2"]);
   });
+
+  it("lists either/or options the company doesn't need apart from replaced rules", () => {
+    const { rows, replaced, setAside } = eligibilityRows(
+      [
+        req("R1", { alternative_group: "experience", superseded_by: "R2", superseded_reason: "Alternative to R2" }),
+        req("R2", { alternative_group: "Experience " }),
+        req("R3", { superseded_by: "R4" }),
+        req("R4"),
+      ],
+      [{ requirement_id: "R1", checker: "experience", status: "not_met", reason: "too few" }],
+    );
+    expect(rows.map((r) => r.req.id)).toEqual(["R2", "R4"]);
+    expect(setAside.map((s) => s.req.id)).toEqual(["R1"]);
+    expect(setAside[0].check?.status).toBe("not_met");
+    expect(replaced.map((r) => r.id)).toEqual(["R3"]);
+  });
+});
+
+it("names the enterprise categories a rule is waived for", () => {
+  expect(waiverLabel(["micro", "small"])).toBe("micro and small");
+  expect(waiverLabel(["micro"])).toBe("micro");
+  expect(waiverLabel([])).toBeNull();
 });
 
 it("sorts risks most severe first, keeping the agent's order within a level", () => {

@@ -19,6 +19,7 @@ from typing import Any
 from langgraph.runtime import Runtime
 
 from agents.context import BidContext, dumps_compact
+from agents.criteria import resolve_alternatives, waiver_result
 from agents.nodes.common import (
     failed_check,
     flag_missing_documents,
@@ -30,6 +31,7 @@ from agents.prompts import EXPERIENCE_SIMILARITY
 from agents.prompts.experience_similarity_v1 import ProjectJudgement
 from agents.state import (
     BidState,
+    Checker,
     CheckResult,
     CheckStatus,
     Evidence,
@@ -55,11 +57,37 @@ async def _flag(
 ) -> list[str]:
     """Flag missing documents; a failure here is reported, not fatal: the
     check results themselves are still right."""
+    # An option of an either/or criterion that another option beats needs no
+    # documents (agents/criteria.py); the aggregator sets it aside for good.
+    needed = {r.id for r in resolve_alternatives(reqs, results) if r.active}
+    results = [r for r in results if r.requirement_id in needed]
     try:
         await flag_missing_documents(ctx, state, results, reqs, node)
     except ToolCallError as exc:
         return [f"{node}: could not flag missing documents: {exc}"]
     return []
+
+
+async def _waived(
+    ctx: BidContext, state: BidState, reqs: list[Requirement], checker: Checker, node: str
+) -> tuple[list[CheckResult], list[Requirement]]:
+    """Split off the requirements this company is exempt from (MSE waiver):
+    they are met without checking. Costs two tool calls, only when the tender
+    has a waiver at all."""
+    if not any(r.waived_for for r in reqs):
+        return [], reqs
+    profile = await ctx.tools.get_profile(state["company_id"], node=node)
+    docs = await ctx.tools.list_documents(
+        state["company_id"], valid_on=reference_date(state.get("tender")), node=node
+    )
+    waived: list[CheckResult] = []
+    rest: list[Requirement] = []
+    for r in reqs:
+        if (res := waiver_result(r, profile, docs.documents, checker)) is not None:
+            waived.append(res)
+        else:
+            rest.append(r)
+    return waived, rest
 
 
 # --- financial ------------------------------------------------------------------
@@ -140,10 +168,11 @@ async def financial_checker(state: BidState, runtime: Runtime[BidContext]) -> di
         return {"results": []}
     ctx = runtime.context
     try:
+        waived, to_check = await _waived(ctx, state, reqs, "financial", node)
         profile = await ctx.tools.get_profile(state["company_id"], node=node)
     except ToolCallError as exc:
         return {"results": failed_check(reqs, "financial", exc), "errors": [f"{node}: {exc}"]}
-    results = [check_financial(r, profile) for r in reqs]
+    results = waived + [check_financial(r, profile) for r in to_check]
     return {"results": results, "errors": await _flag(ctx, state, results, reqs, node)}
 
 
@@ -201,12 +230,13 @@ async def certificate_checker(state: BidState, runtime: Runtime[BidContext]) -> 
         return {"results": []}
     ctx = runtime.context
     try:
+        waived, to_check = await _waived(ctx, state, reqs, "certificate", node)
         docs = await ctx.tools.list_documents(
             state["company_id"], valid_on=reference_date(state.get("tender")), node=node
         )
     except ToolCallError as exc:
         return {"results": failed_check(reqs, "certificate", exc), "errors": [f"{node}: {exc}"]}
-    results = [check_certificate(r, docs.documents) for r in reqs]
+    results = waived + [check_certificate(r, docs.documents) for r in to_check]
     return {"results": results, "errors": await _flag(ctx, state, results, reqs, node)}
 
 
@@ -318,10 +348,13 @@ async def experience_checker(state: BidState, runtime: Runtime[BidContext]) -> d
         return {"results": []}
     ctx = runtime.context
     on = reference_date(state.get("tender"))
-    results: list[CheckResult] = []
+    try:
+        results, to_check = await _waived(ctx, state, reqs, "experience", node)
+    except ToolCallError as exc:
+        return {"results": failed_check(reqs, "experience", exc), "errors": [f"{node}: {exc}"]}
     usage: list[Usage] = []
     errors: list[str] = []
-    for req in reqs:
+    for req in to_check:
         try:
             past = await ctx.tools.get_past_projects(
                 state["company_id"],

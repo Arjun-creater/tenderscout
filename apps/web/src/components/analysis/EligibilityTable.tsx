@@ -1,5 +1,5 @@
 import { Card, CardHeader, Chip, PageCite, Table, Td, THead, Th, Tr } from "@/components/ui";
-import { eligibilityRows, type CheckResult, type Requirement } from "@/lib/analysis";
+import { eligibilityRows, waiverLabel, type CheckResult, type Requirement } from "@/lib/analysis";
 import { categoryLabel, checkLook } from "@/lib/status";
 
 /**
@@ -16,7 +16,7 @@ export function EligibilityTable({
   requirements: Requirement[];
   checks: CheckResult[];
 }) {
-  const { rows, replaced } = eligibilityRows(requirements, checks);
+  const { rows, replaced, setAside } = eligibilityRows(requirements, checks);
   const met = rows.filter((r) => r.check?.status === "met").length;
 
   return (
@@ -48,6 +48,10 @@ export function EligibilityTable({
                       <span>{categoryLabel(req.category)}</span>
                       {!req.mandatory && <span>Optional</span>}
                       {req.from_corrigendum && <span className="text-accent">From a corrigendum</span>}
+                      {req.alternative_group && <span>One of several options: only one is needed</span>}
+                      {waiverLabel(req.waived_for) && (
+                        <span>Waived for {waiverLabel(req.waived_for)} enterprises with Udyam</span>
+                      )}
                     </p>
                     {conflicts.length > 0 && (
                       <p className="mt-2 text-sm font-medium text-warn">
@@ -78,10 +82,28 @@ export function EligibilityTable({
           </tbody>
         </Table>
       )}
+      {setAside.length > 0 && (
+        <details className="border-t border-line px-7 py-5">
+          <summary className="cursor-pointer font-medium">
+            {setAside.length} other option{setAside.length === 1 ? "" : "s"} not needed
+          </summary>
+          <ul className="mt-3 space-y-3">
+            {setAside.map(({ req: r, check }) => (
+              <li key={r.id} className="text-muted">
+                <span>{r.text}</span>{" "}
+                <span className="text-ink">
+                  ({check ? checkLook(check.status).label.toLowerCase() : "not checked"}): {r.superseded_reason}
+                </span>{" "}
+                <PageCite tenderId={tenderId} documentId={r.source_document_id} page={r.source_page} quote={r.source_quote} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {replaced.length > 0 && (
         <details className="border-t border-line px-7 py-5">
           <summary className="cursor-pointer font-medium">
-            {replaced.length} rule{replaced.length === 1 ? "" : "s"} replaced by a corrigendum
+            {replaced.length} rule{replaced.length === 1 ? "" : "s"} replaced (corrigendum or duplicate)
           </summary>
           <ul className="mt-3 space-y-3">
             {replaced.map((r) => (

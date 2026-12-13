@@ -53,6 +53,7 @@ STATE_TYPES: list[type] = [
     tender_schemas.TenderDetail,
     tender_schemas.TenderDocumentInfo,
     enums.CompanyDocType,
+    enums.MsmeCategory,
     enums.Recommendation,
     enums.HumanDecision,
     enums.TenderSource,
