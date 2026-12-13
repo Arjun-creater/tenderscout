@@ -44,6 +44,13 @@ class TenderFetcher(ABC):
     def __init__(self, http: PoliteHttpClient) -> None:
         self.http = http
 
+    @classmethod
+    def document_url(cls, source_url: str, raw_meta: dict[str, Any] | None) -> str:
+        """The URL of the tender's PDF. Usually source_url; a portal can
+        override it when the listing points somewhere else (GeM reverse
+        auctions)."""
+        return source_url
+
     @abstractmethod
     def list_tenders(self, max_pages: int) -> AsyncIterator[TenderListing]:
         """Yield listings from public pages, newest first, up to max_pages pages."""
@@ -67,11 +74,14 @@ def get_fetcher_class(source: str) -> type[TenderFetcher]:
         raise ValueError(f"no fetcher for {source!r}; have {sorted(FETCHERS)}") from None
 
 
-def public_document_url(source: str, source_url: str | None) -> str | None:
+def public_document_url(
+    source: str, source_url: str | None, raw_meta: dict[str, Any] | None = None
+) -> str | None:
     """Where TenderScout may download this tender's PDF itself, or None.
 
     Fetchers store the document link as the tender's source_url (GeM:
-    /showbidDocument/<id>). Manual uploads and unknown portals have none.
+    /showbidDocument/<id>), and the fetcher may correct it from the stored
+    listing (`raw_meta`). Manual uploads and unknown portals have none.
     """
     if not source_url:
         return None
@@ -79,4 +89,4 @@ def public_document_url(source: str, source_url: str | None) -> str | None:
         fetcher = get_fetcher_class(source)
     except ValueError:
         return None
-    return source_url if fetcher.public_documents else None
+    return fetcher.document_url(source_url, raw_meta) if fetcher.public_documents else None

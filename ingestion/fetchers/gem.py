@@ -57,12 +57,26 @@ def extract_csrf(html: str) -> str:
     return m.group(1) or m.group(2)
 
 
+def document_b_id(doc: dict[str, Any]) -> Any:
+    """The bid whose document holds the tender terms.
+
+    A reverse auction (bid number GEM/yyyy/R/..., b_bid_type 2) is the price
+    round that follows a bid; its own /showbidDocument link answers 200 with
+    an EMPTY body. The terms, eligibility criteria included, are in the
+    parent bid's document (b_id_parent), so that is the one to read.
+    """
+    parent = _first(doc.get("b_id_parent"))
+    number = str(_first(doc.get("b_bid_number")))
+    is_ra = str(_first(doc.get("b_bid_type"))) == "2" or "/R/" in number
+    return parent if is_ra and parent else _first(doc.get("b_id"))
+
+
 def parse_bid(doc: dict[str, Any]) -> TenderListing | None:
     bid_number = _first(doc.get("b_bid_number"))
     b_id = _first(doc.get("b_id"))
     if not bid_number or not b_id:
         return None  # malformed row; skip rather than store something unciteable
-    doc_url = DOC_URL.format(b_id=b_id)
+    doc_url = DOC_URL.format(b_id=document_b_id(doc))
     ministry = _first(doc.get("ba_official_details_minName"))
     department = _first(doc.get("ba_official_details_deptName"))
     category = _first(doc.get("b_category_name"))
@@ -84,6 +98,14 @@ def parse_bid(doc: dict[str, Any]) -> TenderListing | None:
 class GemFetcher(TenderFetcher):
     source = TenderSource.GEM
     public_documents = True  # /showbidDocument/<b_id> needs no login or CAPTCHA
+
+    @classmethod
+    def document_url(cls, source_url: str, raw_meta: dict[str, Any] | None) -> str:
+        # Tenders stored before reverse auctions were handled still carry the
+        # auction's own (empty) link; the stored listing names the parent bid.
+        if raw_meta and _first(raw_meta.get("b_id")):
+            return DOC_URL.format(b_id=document_b_id(raw_meta))
+        return source_url
 
     async def list_tenders(self, max_pages: int) -> AsyncIterator[TenderListing]:
         page_html = (await self.http.get(LISTING_PAGE)).text

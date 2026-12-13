@@ -121,6 +121,35 @@ async def test_downloads_reads_and_then_reuses_the_pdf(
         assert again is False and asked == ["/showbidDocument/7654321"]
 
 
+async def test_a_stored_reverse_auction_downloads_its_parent_bids_pdf(
+    sessions: Sessions,
+    store: InMemoryObjectStore,
+    embedder: FakeEmbedder,
+    fixture_pdf: Callable[[str], bytes],
+) -> None:
+    # Stored before the fix: source_url is the auction's own (empty) document.
+    tid = uuid.uuid4()
+    async with sessions() as s, s.begin():
+        s.add(
+            Tender(
+                id=tid, source=TenderSource.GEM, source_ref="GEM/2026/R/787889", title="RA",
+                source_url="https://bidplus.gem.gov.in/showbidDocument/10298190",
+                raw_meta={"b_id": [10298190], "b_bid_type": [2], "b_id_parent": [10163152],
+                          "b_bid_number": ["GEM/2026/R/787889"]},
+            )
+        )  # fmt: skip
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/10163152"):
+            return httpx.Response(200, content=fixture_pdf("text_tender.pdf"))
+        return httpx.Response(200, content=b"")
+
+    http, asked = portal(respond)
+    async with http:
+        assert await ensure(sessions, tid, http, store, embedder) is True
+    assert asked == ["/showbidDocument/10163152"]
+
+
 async def test_never_downloads_from_a_portal_without_public_documents(
     sessions: Sessions, store: InMemoryObjectStore, embedder: FakeEmbedder
 ) -> None:
@@ -143,6 +172,11 @@ async def test_never_downloads_from_a_portal_without_public_documents(
     ("response", "message"),
     [
         (httpx.Response(200, text="<html>Session expired</html>"), "Couldn't download"),
+        # What GeM sends for a reverse auction's own link: a PDF name, no bytes.
+        (
+            httpx.Response(200, content=b"", headers={"content-type": "application/pdf"}),
+            "returned an empty file",
+        ),
         (httpx.Response(403), "didn't allow the download"),
     ],
 )

@@ -106,6 +106,9 @@ async def download_document(
         return None  # tender documents already fetched on an earlier run
 
     data = (await http.get(url)).content
+    if not data:
+        # GeM does this for a reverse auction's own link: 200, a PDF name, 0 bytes.
+        raise FetchError(f"{url} returned an empty file")
     if not data.startswith(PDF_MAGIC):
         raise FetchError(f"{url} is not a PDF")
     sha = hashlib.sha256(data).hexdigest()

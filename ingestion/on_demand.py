@@ -74,7 +74,7 @@ async def ensure_tender_pdf(
             )
         break
 
-    url = public_document_url(tender.source, tender.source_url)
+    url = public_document_url(tender.source, tender.source_url, tender.raw_meta)
     if url is None:
         raise TenderNotReadyError(
             "This tender has no PDF yet, and its portal doesn't let us download it. "

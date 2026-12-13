@@ -55,6 +55,24 @@ def test_parse_bid_maps_solr_fields() -> None:
     assert listing.raw["b_total_quantity"] == [120]
 
 
+def test_a_reverse_auction_points_at_its_parent_bids_document() -> None:
+    ra = {
+        "b_id": [10298190],
+        "b_bid_number": ["GEM/2026/R/787889"],
+        "b_bid_type": [2],
+        "b_id_parent": [10163152],
+    }
+    listing = parse_bid(ra)
+    assert listing is not None and listing.source_ref == "GEM/2026/R/787889"
+    assert listing.document_urls == ["https://bidplus.gem.gov.in/showbidDocument/10163152"]
+    # An ordinary bid keeps its own document, parent or not.
+    bid = {**ra, "b_bid_number": ["GEM/2026/B/1"], "b_bid_type": [1]}
+    assert (
+        GemFetcher.document_url("x", bid) == "https://bidplus.gem.gov.in/showbidDocument/10298190"
+    )
+    assert GemFetcher.document_url("kept", None) == "kept"
+
+
 def test_parse_bid_skips_rows_without_a_bid_number() -> None:
     assert parse_bid(GEM_JSON["response"]["response"]["docs"][2]) is None
 
