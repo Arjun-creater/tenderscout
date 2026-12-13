@@ -2,7 +2,7 @@
 
 // A Client Component only because it reads the current path to highlight the
 // active link; everything else in the shell renders on the server.
-import { Archive, Building2, Check, FileText, LayoutGrid, type LucideIcon } from "lucide-react";
+import { Building2, Check, FileText, Info, LayoutGrid, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cx } from "@/components/ui";
@@ -12,7 +12,7 @@ const LINKS: Array<{ href: string; label: string; icon: LucideIcon }> = [
   { href: "/tenders", label: "Tenders", icon: FileText },
   { href: "/bids", label: "My bids", icon: Check },
   { href: "/profile", label: "Company profile", icon: Building2 },
-  { href: "/profile#documents", label: "Documents", icon: Archive },
+  { href: "/about", label: "About", icon: Info },
 ];
 
 export function NavLinks() {
@@ -20,7 +20,7 @@ export function NavLinks() {
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
       {LINKS.map(({ href, label, icon: Icon }) => {
-        const active = href === "/" ? path === "/" : !href.includes("#") && path.startsWith(href);
+        const active = href === "/" ? path === "/" : path.startsWith(href);
         return (
           <Link
             key={label}

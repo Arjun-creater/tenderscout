@@ -4,7 +4,6 @@ import { BusinessDetails } from "@/components/profile/BusinessDetails";
 import { Documents } from "@/components/profile/Documents";
 import { Preferences } from "@/components/profile/Preferences";
 import { Projects } from "@/components/profile/Projects";
-import { TopBar } from "@/components/shell/TopBar";
 import { api, currentCompanyId, getCompany, unwrap } from "@/lib/api/server";
 import type { CompanyView } from "@/lib/api/types";
 
@@ -17,14 +16,9 @@ export const metadata = { title: "Company profile" };
  */
 export default function ProfilePage() {
   return (
-    <>
-      <TopBar trail="Settings / Company profile" />
-      <main className="mx-auto max-w-[90rem] px-10 py-10">
-        <Suspense fallback={<div className="h-[40rem] animate-pulse rounded-2xl bg-sunken" aria-hidden />}>
-          <Profile />
-        </Suspense>
-      </main>
-    </>
+    <Suspense fallback={<div className="h-[40rem] animate-pulse rounded-2xl bg-sunken" aria-hidden />}>
+      <Profile />
+    </Suspense>
   );
 }
 
@@ -45,7 +39,7 @@ async function Profile() {
         <BusinessDetails c={company} />
         <Preferences c={company} />
       </div>
-      {/* The sidebar's "Documents" link jumps here; scroll-mt keeps the title in view. */}
+      {/* Linked as /profile#documents (e.g. from an analysis); scroll-mt keeps the title in view. */}
       <section id="documents" className="scroll-mt-8">
         <Documents companyId={id} docs={docs} />
       </section>
