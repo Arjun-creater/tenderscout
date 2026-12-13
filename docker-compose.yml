@@ -21,6 +21,10 @@ x-app: &app
     SMTP_HOST: ${SMTP_HOST:-mailpit}
     SMTP_PORT: ${SMTP_PORT:-1025}
     SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+    # Tracing (core/tracing.py). Containers reach Phoenix by service name, the
+    # host CLIs by localhost, hence a separate in-Docker endpoint; for a cloud
+    # backend (Langfuse) just set TRACING_ENDPOINT and both use it.
+    TRACING_ENDPOINT: ${TRACING_ENDPOINT_DOCKER:-${TRACING_ENDPOINT:-}}
   volumes:
     - ./:/app  # hot reload in dev
   depends_on:
@@ -170,6 +174,21 @@ services:
       postgres:
         condition: service_healthy
 
+  # Trace viewer for LLM apps (Arize Phoenix): UI and OTLP receiver on 6006.
+  # Behind a profile: tracing is optional. `make tracing-up` starts it.
+  phoenix:
+    image: arizephoenix/phoenix:version-23.0.0
+    profiles: [tracing]
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data  # traces survive a restart
+      # Auth is on by default since Phoenix 23. Off here: the port is published
+      # on 127.0.0.1 only (like Mailpit). To keep it on, create a system API key
+      # in the UI and set TRACING_HEADERS=Authorization=Bearer <key> in .env.
+      PHOENIX_ENABLE_AUTH: "false"
+    volumes:
+      - phoenix-data:/mnt/data
+    ports: ["127.0.0.1:${PHOENIX_PORT:-6006}:6006"]
+
   # Dev mail catcher for the digest: SMTP on 1025, web UI on http://localhost:8025.
   mailpit:
     image: axllent/mailpit:v1.27
@@ -206,3 +225,4 @@ volumes:
   pgdata:
   miniodata:
   hf-cache:
+  phoenix-data:

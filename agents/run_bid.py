@@ -23,6 +23,7 @@ from agents.checkpoint import postgres_checkpointer
 from agents.runner import AnalysisOutcome, run_bid_analysis
 from core.config import checkpoint_db_url, get_settings
 from core.llm import LLMError, get_llm
+from core.tracing import setup_tracing
 from db.models import Company, Tender
 from db.session import get_sessionmaker
 from scripts.seed_demo import DEMO_GSTIN
@@ -114,4 +115,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
+    setup_tracing("cli")
     sys.exit(asyncio.run(main()))

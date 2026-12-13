@@ -67,6 +67,14 @@ class Settings(BaseSettings):
     # Free-tier capacity on the newest models is shed first under load (503s).
     # After the SDK's retries, an overloaded request is re-sent to this model.
     gemini_fallback_model: str | None = "gemini-3.5-flash-lite"
+    # Tracing (core/tracing.py): OpenTelemetry spans sent over OTLP/HTTP.
+    # Unset = off. Local Phoenix: http://phoenix:6006/v1/traces in Docker.
+    tracing_endpoint: str | None = None
+    # Extra OTLP headers, "k=v,k2=v2" (e.g. Langfuse's Basic auth). Secret.
+    tracing_headers: SecretStr | None = None
+    # Put prompt variables and LLM / tool outputs on spans. Off by default:
+    # they hold company data. Turn on only for a local collector.
+    tracing_capture_content: bool = False
     llm_model: str | None = None  # None: the provider's default (DEFAULT_MODELS)
     llm_max_tokens: int = 16000
     llm_timeout_s: float = 180.0

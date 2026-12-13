@@ -22,6 +22,7 @@ from agents.match_runner import MatchOutcome, MatchSettings, run_matching
 from core.config import get_settings
 from core.embeddings import get_embedder
 from core.llm import LLMError, get_llm
+from core.tracing import setup_tracing
 from db.models import Company, MatchRun
 from db.session import get_sessionmaker
 from ingestion.listing import ensure_listing_embeddings
@@ -171,4 +172,5 @@ async def main() -> int:
 
 
 if __name__ == "__main__":
+    setup_tracing("cli")
     sys.exit(asyncio.run(main()))

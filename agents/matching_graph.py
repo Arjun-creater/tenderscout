@@ -20,15 +20,16 @@ from langgraph.graph.state import CompiledStateGraph
 from agents.context import MatchContext
 from agents.nodes.matching import load_company, rerank, screen
 from agents.state import MatchState
+from agents.traced import traced_node
 
 MatchGraph = CompiledStateGraph[MatchState, MatchContext, MatchState, MatchState]
 
 
 def build_matching_graph() -> MatchGraph:
     g = StateGraph(MatchState, context_schema=MatchContext)
-    g.add_node("load_company", load_company)
-    g.add_node("screen", screen)
-    g.add_node("rerank", rerank)
+    g.add_node("load_company", traced_node("load_company", load_company))
+    g.add_node("screen", traced_node("screen", screen))
+    g.add_node("rerank", traced_node("rerank", rerank))
     g.add_edge(START, "load_company")
     g.add_edge("load_company", "screen")
     g.add_edge("screen", "rerank")

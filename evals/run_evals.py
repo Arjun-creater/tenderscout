@@ -36,6 +36,7 @@ from core.config import get_settings
 from core.embeddings import get_embedder
 from core.llm import LLMClient, LLMError, get_llm
 from core.storage import InMemoryObjectStore
+from core.tracing import setup_tracing
 from evals import report
 from evals.fake import perfect_reader
 from evals.harness import (
@@ -196,6 +197,7 @@ def main() -> int:
     parser.add_argument("--report-only", action="store_true", help="just rewrite report.md")
     args = parser.parse_args()
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    setup_tracing("evals")
     if not args.report_only:
         dev_url = get_settings().database_url
         asyncio.run(ensure_database(dev_url))

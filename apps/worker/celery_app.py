@@ -2,8 +2,10 @@
 
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import worker_process_init
 
 from core.config import get_settings
+from core.tracing import setup_tracing
 
 settings = get_settings()
 
@@ -54,3 +56,9 @@ celery_app.conf.update(
 def ping() -> str:
     """Smoke-test task: `make ping` round-trips through Redis."""
     return "pong"
+
+
+@worker_process_init.connect
+def _init_tracing(**_: object) -> None:
+    # In each forked pool process: the span exporter's thread can't cross a fork.
+    setup_tracing("worker")

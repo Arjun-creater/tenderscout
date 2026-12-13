@@ -7,7 +7,7 @@ claim cites the tender page it came from, and a person always makes the
 final decision.
 
 FastAPI · LangGraph · MCP · Postgres + pgvector · Celery · Next.js. Swappable
-LLM: Gemini or Claude, plus a fake LLM for tests. 434 tests, `mypy --strict`, and
+LLM: Gemini or Claude, plus a fake LLM for tests. 441 tests, `mypy --strict`, and
 an eval suite of 40 labelled tenders.
 
 ## The problem
@@ -86,7 +86,9 @@ flowchart LR
 - **Agents never touch the database.** They call two MCP servers: `tender-mcp`
   (search, get tender, get chunks, get corrigenda) and `company-mcp` (profile,
   documents, past projects, flag a missing document). Every tool call and LLM
-  call is written to `audit_log` with latency, tokens and cost.
+  call is written to `audit_log` with latency, tokens and cost, and traced
+  with OpenTelemetry: one trace per analysis step, nesting nodes, LLM calls
+  and MCP calls across the worker and MCP containers.
 - **The API doesn't run agents.** It records the request and queues it. The
   worker runs the graph and streams each step to the browser through Redis
   Streams and SSE.
@@ -210,10 +212,11 @@ make analyze tender=DEMO-DESKTOPS-2026   # a bid analysis from the CLI, up to th
 make match && make digest                # daily matching + digest (email lands in Mailpit)
 make fetch source=gem                    # fetch GeM's public listing now (beat runs it daily)
 
-make test          # 434 tests; no real LLM or portal is ever called
+make test          # 441 tests; no real LLM or portal is ever called
 make lint          # ruff + mypy --strict
 make eval fake=1   # the eval suite with the perfect-reader fake LLM (free, ~5 min)
 make eval model=gemini-3.5-flash-lite    # the eval suite with a real model (resumable)
+make tracing-up    # Phoenix trace viewer on http://localhost:6006 (set TRACING_* in .env first)
 ```
 
 | Service | URL |
@@ -222,6 +225,7 @@ make eval model=gemini-3.5-flash-lite    # the eval suite with a real model (res
 | API docs | http://localhost:8000/docs |
 | Mailpit (dev email) | http://localhost:8025 |
 | MinIO console | http://localhost:9001 |
+| Phoenix (traces, optional) | http://localhost:6006 |
 | tender-mcp / company-mcp | http://localhost:8101/mcp, http://localhost:8102/mcp |
 
 The MCP servers also run over stdio for Claude Desktop or the MCP Inspector;
@@ -262,6 +266,11 @@ The short version. The reasoning, with the measurements, is in
 - **Polite, legal ingestion.** Public listing pages only. The fetcher obeys
   robots.txt, rate-limits itself, and stops at a login or CAPTCHA. Manual
   upload is a first-class path, not a fallback.
+- **Tracing is plain OpenTelemetry.** Spans carry both OpenInference and
+  GenAI attributes, so Phoenix (local) or Langfuse is a setting, not a code
+  change. The trace context crosses into the MCP servers in the request's
+  `_meta`, so a tool's server-side span nests under the node that called it.
+  Prompts are kept off spans unless you turn content capture on.
 - **The evals measure the system, not just the model.** Expected verdicts come
   from the real policy, and a perfect-reader fake shows the ceiling. Core and
   hard suites are reported separately so an average can't hide the hard cases.
@@ -292,8 +301,6 @@ tests/             pytest; fixture PDFs in tests/fixtures/
 - **Citations on noisy scans:** accept a quote that matches the OCR text
   closely enough (fuzzy matching with a threshold) and record how close it
   was, instead of marking it unverified.
-- **Tracing:** today every tool and LLM call goes to `audit_log`. Langfuse or
-  OpenTelemetry traces would add a timeline per analysis.
 - **More portals:** CPPP and state NIC portals, from their public listing pages.
   Their PDFs sit behind CAPTCHAs, so those stay with manual upload.
 - **Real tenders in the evals:** hand-labelled public tenders in the same

@@ -15,11 +15,13 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from opentelemetry.trace import Span
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.tools import McpTools
 from core.llm import LLMClient, LLMError, LLMResult, PromptSpec, Usage
+from core.tracing import KIND, LLM, set_content, tracer
 from db.models import AuditLog
 
 log = logging.getLogger(__name__)
@@ -39,13 +41,26 @@ class BidContext:
     async def ask[T: BaseModel](
         self, node: str, prompt: PromptSpec, variables: Mapping[str, str], schema: type[T]
     ) -> LLMResult[T]:
-        """Call the LLM and write one audit_log row (success or failure)."""
+        """Call the LLM: one span (a child of the node's) and one audit_log row."""
         started = time.perf_counter()
-        try:
-            result = await self.llm.structured(prompt, variables, schema)
-        except LLMError as exc:
-            await self._audit(node, prompt, variables, None, None, started, str(exc))
-            raise
+        with tracer.start_as_current_span(
+            f"llm {prompt.ref}",
+            attributes={
+                KIND: LLM,
+                "llm.model_name": self.llm.model_name,
+                "gen_ai.request.model": self.llm.model_name,
+                "llm.prompt_template.version": prompt.ref,
+                "langgraph.node": node,
+            },
+        ) as span:
+            set_content(span, "input.value", dict(variables))
+            try:
+                result = await self.llm.structured(prompt, variables, schema)
+            except LLMError as exc:
+                await self._audit(node, prompt, variables, None, None, started, str(exc))
+                raise  # the span records the exception and an error status
+            _record_usage(span, result.usage)
+            set_content(span, "output.value", result.output.model_dump_json())
         await self._audit(node, prompt, variables, result.usage, result.output, started, None)
         return result
 
@@ -88,6 +103,23 @@ class BidContext:
                 )
         except Exception:
             log.exception("failed to write audit_log for %s", prompt.ref)
+
+
+def _record_usage(span: Span, usage: Usage) -> None:
+    span.set_attributes(
+        {
+            "llm.model_name": usage.model,  # the model that answered (maybe a fallback)
+            "gen_ai.response.model": usage.model,
+            "llm.token_count.prompt": usage.input_tokens,
+            "llm.token_count.completion": usage.output_tokens,
+            "llm.token_count.total": usage.input_tokens + usage.output_tokens,
+            "gen_ai.usage.input_tokens": usage.input_tokens,
+            "gen_ai.usage.output_tokens": usage.output_tokens,
+            "llm.fallback_used": usage.fallback_used,
+        }
+    )
+    if usage.cost_usd is not None:
+        span.set_attribute("llm.cost_usd", float(usage.cost_usd))
 
 
 def dumps_compact(data: object) -> str:

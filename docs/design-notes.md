@@ -55,6 +55,38 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### Tracing (Phase 9a)
+
+- **OpenTelemetry, not a vendor SDK.** `core/tracing.py` emits standard spans
+  over OTLP/HTTP. Local Phoenix (`make tracing-up`) and Langfuse Cloud differ
+  only in `TRACING_ENDPOINT` / `TRACING_HEADERS`. Unset, the tracer is
+  OpenTelemetry's no-op, so tracing costs nothing when it's off.
+- **Spans where the audit rows are written.** One root span per `advance()`
+  step (start, each question, the decision), one per graph node (a wrapper
+  added when the graph is built, `agents/traced.py`), one per LLM call in
+  `BidContext.ask`, one per MCP call on each side. audit_log and the trace
+  come from the same places, so they can't disagree.
+- **`session.id` = the analysis id.** An analysis can pause for days at the
+  human decision; each resume is a new trace, and Phoenix groups them into one
+  session.
+- **Context propagation through MCP `_meta`.** The client injects the W3C
+  `traceparent` into the request's metadata and the server's audit decorator
+  continues that trace. The MCP SDK's own spans (`tools/call`) join the same
+  tree. A test checks the nesting across the in-memory transport.
+- **An interrupt is not an error.** `interrupt()` raises `GraphInterrupt` to
+  pause the graph; the node wrapper marks the span `langgraph.interrupted`
+  instead of failed.
+- **Content is opt-in.** Prompt variables and outputs hold company data, so
+  they are on spans only with `TRACING_CAPTURE_CONTENT=true`, meant for a
+  local collector. Token counts, model, prompt version and cost are always
+  recorded.
+- **Celery: set up after the fork.** The batch exporter runs a background
+  thread, which doesn't survive `fork()`, so each pool process starts its
+  own in `worker_process_init`.
+- **Phoenix runs without auth** (on by default since Phoenix 23) because its
+  port is published on 127.0.0.1 only, like Mailpit. With auth on, a system
+  API key goes in `TRACING_HEADERS`.
+
 ### Evals (Phase 8)
 
 - **Expected verdicts are computed, not typed.** `evals/oracle.py` runs the

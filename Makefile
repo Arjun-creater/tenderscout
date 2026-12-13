@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule mcp-tender mcp-company web-install web web-docker web-test web-types web-check
+.PHONY: help env docker-check up down logs ps migrate revision test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -125,6 +125,14 @@ eval-unschedule:  ## Stop the daily eval job
 	@echo "Stopped. To remove it for good, delete:"
 	@echo "  $(SCHED_PLIST)"
 	@echo "  $(SCHED_DIR)/eval_daily.sh"
+
+tracing-up: docker-check  ## Start Phoenix (trace viewer) on http://localhost:6006; set TRACING_* in .env first
+	docker compose --profile tracing up -d phoenix
+	docker compose up -d --force-recreate worker tender-mcp company-mcp  # pick up TRACING_* from .env
+	@echo "Phoenix: http://localhost:6006"
+
+tracing-down: docker-check  ## Stop Phoenix (traces are kept in a volume)
+	docker compose --profile tracing stop phoenix
 
 web-install:  ## Install the web app's packages
 	cd apps/web && $(WEB_PATH) npm ci

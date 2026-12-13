@@ -17,6 +17,7 @@ from collections.abc import Callable
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 
+from core.tracing import setup_tracing
 from mcp_servers.common.deps import ServerDeps, default_deps
 
 
@@ -30,6 +31,7 @@ def main(create_server: Callable[[ServerDeps], MCPServer], default_port: int) ->
     # stdout is the protocol channel in stdio mode: logs must go to stderr only.
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     server = create_server(default_deps())
+    setup_tracing(server.name)
 
     if args.transport == "stdio":
         server.run("stdio")

@@ -36,6 +36,7 @@ from agents.state import Assessment, BidState, Decision, HumanInput
 from agents.tools import McpTarget, McpTools
 from core.events import EventBus, NullEventBus
 from core.llm import LLMClient
+from core.tracing import AGENT, KIND, tracer
 from db.models import Analysis
 from db.models.enums import AnalysisStatus
 
@@ -140,6 +141,29 @@ def summarize(update: dict[str, Any] | None) -> dict[str, Any]:
 
 async def advance(
     analysis_id: uuid.UUID, deps: AgentDeps, human: HumanInput | None = None
+) -> AnalysisOutcome:
+    """Run the graph from where it is: a new run, or resumed with a person's input."""
+    # The root span of one trace per step (start, each question, the decision).
+    # session.id groups all the steps of one analysis together in Phoenix.
+    with tracer.start_as_current_span(
+        "bid analysis",
+        attributes={
+            KIND: AGENT,
+            "session.id": str(analysis_id),
+            "analysis.id": str(analysis_id),
+            "analysis.step": human.action if human else "start",
+            "llm.model_name": deps.llm.model_name,
+        },
+    ) as span:
+        outcome = await _advance(analysis_id, deps, human)
+        span.set_attribute("analysis.status", str(outcome.status))
+        if "assessment" in outcome.state:
+            span.set_attribute("analysis.recommendation", str(outcome.assessment.recommendation))
+        return outcome
+
+
+async def _advance(
+    analysis_id: uuid.UUID, deps: AgentDeps, human: HumanInput | None
 ) -> AnalysisOutcome:
     async with deps.sessions() as session:
         row = await session.get(Analysis, analysis_id)

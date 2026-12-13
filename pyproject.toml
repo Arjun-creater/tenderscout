@@ -30,6 +30,8 @@ dependencies = [
     "langgraph-checkpoint-postgres>=3,<4",
     "psycopg[binary,pool]>=3.2,<4",
     "pyyaml>=6.0.4",
+    "opentelemetry-sdk>=1.30,<2",
+    "opentelemetry-exporter-otlp-proto-http>=1.30,<2",
 ]
 
 [dependency-groups]

@@ -19,9 +19,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from mcp.server.mcpserver import Context
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from core.tracing import KIND, TOOL, extract, set_content, tracer
 from db.models import AuditLog
 
 log = logging.getLogger(__name__)
@@ -74,8 +77,18 @@ class Auditor:
             started = time.perf_counter()
             result: Any = None
             error: str | None = None
+            # Continue the caller's trace (traceparent in _meta), if any.
+            span = tracer.start_span(
+                f"tool {tool}",
+                context=extract(meta),
+                kind=SpanKind.SERVER,
+                attributes={KIND: TOOL, "tool.name": tool},
+            )
+            set_content(span, "input.value", _jsonable(kwargs))
             try:
-                result = await fn(*args, **kwargs)
+                with trace.use_span(span, end_on_exit=True):
+                    result = await fn(*args, **kwargs)
+                    set_content(span, "output.value", _summary(result))
                 return result  # type: ignore[no-any-return]
             except Exception as exc:
                 error = f"{type(exc).__name__}: {exc}"

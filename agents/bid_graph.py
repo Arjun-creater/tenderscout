@@ -45,6 +45,7 @@ from agents.nodes.load import (
 from agents.nodes.qa import qa_node
 from agents.nodes.risk import risk_analyzer
 from agents.state import BidState
+from agents.traced import traced_node
 
 PARALLEL_BRANCHES = [
     "financial_checker",
@@ -62,19 +63,23 @@ def build_bid_graph(
 ) -> BidGraph:
     g = StateGraph(BidState, context_schema=BidContext)
 
-    g.add_node("load_tender", load_tender)
-    g.add_node("extract_requirements", extract_requirements)
-    g.add_node("validate_citations", validate_citations)
-    g.add_node("reconcile_requirements", reconcile_requirements)
-    g.add_node("financial_checker", financial_checker)
-    g.add_node("experience_checker", experience_checker)
-    g.add_node("certificate_checker", certificate_checker)
-    g.add_node("risk_analyzer", risk_analyzer)
-    g.add_node("aggregator", aggregator)
-    g.add_node("human_decision", human_decision)
-    g.add_node("qa_node", qa_node)
-    g.add_node("draft_documents", draft_documents)
-    g.add_node("compliance_checklist", compliance_checklist)
+    # Each node in its own span (agents/traced.py); the function name is the node name.
+    for node in (
+        load_tender,
+        extract_requirements,
+        validate_citations,
+        reconcile_requirements,
+        financial_checker,
+        experience_checker,
+        certificate_checker,
+        risk_analyzer,
+        aggregator,
+        human_decision,
+        qa_node,
+        draft_documents,
+        compliance_checklist,
+    ):
+        g.add_node(node.__name__, traced_node(node.__name__, node))
 
     g.add_edge(START, "load_tender")
     g.add_edge("load_tender", "extract_requirements")

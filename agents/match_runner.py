@@ -25,6 +25,7 @@ from agents.state import MatchState, ScoredMatch
 from agents.tools import McpTarget, McpTools
 from core.config import Settings
 from core.llm import LLMClient
+from core.tracing import AGENT, KIND, tracer
 from db.models import Match, MatchRun
 
 log = logging.getLogger(__name__)
@@ -65,6 +66,29 @@ async def run_matching(
     tender_mcp: McpTarget,
     company_mcp: McpTarget,
     settings: MatchSettings | None = None,
+) -> MatchOutcome:
+    with tracer.start_as_current_span(
+        "matching run",
+        attributes={KIND: AGENT, "company.id": str(company_id), "llm.model_name": llm.model_name},
+    ):
+        return await _run_matching(
+            company_id,
+            llm=llm,
+            sessions=sessions,
+            tender_mcp=tender_mcp,
+            company_mcp=company_mcp,
+            settings=settings,
+        )
+
+
+async def _run_matching(
+    company_id: uuid.UUID,
+    *,
+    llm: LLMClient,
+    sessions: async_sessionmaker[AsyncSession],
+    tender_mcp: McpTarget,
+    company_mcp: McpTarget,
+    settings: MatchSettings | None,
 ) -> MatchOutcome:
     cfg = settings or MatchSettings()
     started = time.perf_counter()

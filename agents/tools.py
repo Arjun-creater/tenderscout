@@ -22,8 +22,10 @@ from typing import Any
 
 from mcp.client.client import Client
 from mcp.server.mcpserver import MCPServer
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from pydantic import BaseModel
 
+from core.tracing import KIND, TOOL, inject, set_content, tracer
 from db.models.enums import ChunkKind, CompanyDocType, TenderDocKind
 from mcp_servers.company_mcp.schemas import (
     CompanyDocumentsResult,
@@ -79,8 +81,17 @@ class McpTools:
         self, server: str, tool: str, args: dict[str, Any], node: str, out: type[M]
     ) -> M:
         meta = {k: v for k, v in {**self._meta_base, "node": node}.items() if v}
-        async with Client(self._targets[server]) as client:
-            result = await client.call_tool(tool, _jsonable(args), meta=meta)  # type: ignore[arg-type]
+        with tracer.start_as_current_span(
+            f"mcp {server}.{tool}",
+            kind=SpanKind.CLIENT,
+            attributes={KIND: TOOL, "tool.name": tool, "mcp.server": server},
+        ) as span:
+            set_content(span, "input.value", _jsonable(args))
+            inject(meta)  # traceparent: the server's span joins this trace
+            async with Client(self._targets[server]) as client:
+                result = await client.call_tool(tool, _jsonable(args), meta=meta)  # type: ignore[arg-type]
+            if result.is_error:
+                span.set_status(Status(StatusCode.ERROR, "tool returned an error"))
         if result.is_error:
             text = " ".join(getattr(c, "text", "") for c in result.content)
             raise ToolCallError(tool, text or "unknown error")
