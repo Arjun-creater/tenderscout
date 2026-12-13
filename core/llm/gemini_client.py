@@ -36,6 +36,7 @@ from core.llm.client import (
     LLMRateLimitError,
     LLMRefusalError,
     LLMResult,
+    LLMUnavailableError,
     PromptSpec,
     Usage,
 )
@@ -48,6 +49,24 @@ _REFUSALS = {
     types.FinishReason.SPII,
     types.FinishReason.RECITATION,
 }
+
+
+# A per-day quota resets at midnight Pacific; resting the model an hour
+# between probes is cheap and avoids a 4-attempt retry on every call.
+DAILY_QUOTA_REST_S = 3600.0
+
+
+def _is_daily_quota(exc: errors.ClientError) -> bool:
+    """Gemini's 429 names the quota it hit, e.g. ...RequestsPerDayPerProject...
+
+    Only the quota ids are read (not the message, which can echo the request).
+    """
+    details = exc.details if isinstance(exc.details, dict) else {}
+    for d in details.get("error", {}).get("details", []) or []:
+        for v in d.get("violations", []) or []:
+            if "PerDay" in str(v.get("quotaId", "")):
+                return True
+    return False
 
 
 class GeminiLLM:
@@ -117,12 +136,16 @@ class GeminiLLM:
                 )
         except errors.ClientError as exc:
             if exc.code == 429:
+                daily = _is_daily_quota(exc)
                 raise LLMRateLimitError(
-                    "Gemini rate limit reached (free tier: per-minute and per-day quotas). "
-                    "Try again later."
+                    f"Gemini rate limit reached on {self._model} "
+                    f"({'per-day' if daily else 'per-minute'} quota). Try again later.",
+                    retry_after_s=DAILY_QUOTA_REST_S if daily else None,
                 ) from exc
             # Status only: the message may echo the request, which holds tender text.
             raise LLMError(f"Gemini API error {exc.code}") from exc
+        except errors.ServerError as exc:
+            raise LLMUnavailableError(f"Gemini API unavailable: {exc.code}") from exc
         except errors.APIError as exc:
             raise LLMError(f"Gemini API error {exc.code}") from exc
         latency_ms = int((time.perf_counter() - started) * 1000)

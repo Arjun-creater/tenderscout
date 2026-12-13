@@ -125,7 +125,10 @@ async def run(args: argparse.Namespace) -> int:
     )
 
     llm: LLMClient = (
-        perfect_reader(load_tenders(), list(companies.values())) if args.fake else get_llm()
+        perfect_reader(load_tenders(), list(companies.values()))
+        if args.fake
+        # One model per run: a fallback would mix two models into one score.
+        else get_llm(fallbacks=False)
     )
     try:
         llm.ensure_ready()

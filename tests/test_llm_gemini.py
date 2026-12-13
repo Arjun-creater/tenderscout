@@ -9,8 +9,14 @@ from google.genai import errors, types
 from pydantic import BaseModel
 
 from agents.prompts import ALL_PROMPTS
-from core.llm import LLMError, LLMRateLimitError, LLMRefusalError, PromptSpec
-from core.llm.gemini_client import GeminiLLM
+from core.llm import (
+    LLMError,
+    LLMRateLimitError,
+    LLMRefusalError,
+    LLMUnavailableError,
+    PromptSpec,
+)
+from core.llm.gemini_client import DAILY_QUOTA_REST_S, GeminiLLM
 
 
 class Answer(BaseModel):
@@ -118,14 +124,32 @@ async def test_bad_responses(
 
 async def test_rate_limit_and_api_errors_are_readable() -> None:
     g, _ = llm(errors.ClientError(429, {"error": {"message": "quota"}}))
-    with pytest.raises(LLMRateLimitError, match=LLMRateLimitError.RATE_LIMIT_MARK):
-        await g.structured(PROMPT, {"x": "y"}, Answer)
+    per_minute = await _rate_limit(g)
+    assert LLMRateLimitError.RATE_LIMIT_MARK in str(per_minute)
+    # A per-minute limit gives no wait; a per-day one asks the chain to rest the model.
+    assert per_minute.retry_after_s is None
+    daily = {
+        "error": {
+            "message": "quota",
+            "details": [{"violations": [{"quotaId": "GenerateRequestsPerDayPerProject-FreeTier"}]}],
+        }
+    }
+    g, _ = llm(errors.ClientError(429, daily))
+    err_daily = await _rate_limit(g)
+    assert err_daily.retry_after_s == DAILY_QUOTA_REST_S
+    assert "per-day" in str(err_daily)
 
     g, _ = llm(errors.ClientError(400, {"error": {"message": "echo: SECRET TENDER TEXT"}}))
     with pytest.raises(LLMError) as err:
         await g.structured(PROMPT, {"x": "SECRET TENDER TEXT"}, Answer)
     assert "400" in str(err.value) and "SECRET" not in str(err.value)
     assert not isinstance(err.value, LLMRateLimitError)
+
+
+async def _rate_limit(g: GeminiLLM) -> LLMRateLimitError:
+    with pytest.raises(LLMRateLimitError) as err:
+        await g.structured(PROMPT, {"x": "y"}, Answer)
+    return err.value
 
 
 async def test_overloaded_model_falls_back_once() -> None:
@@ -141,7 +165,7 @@ async def test_overloaded_model_falls_back_once() -> None:
 
     # No fallback configured, or not an overload: the error surfaces.
     g, models = llm(overloaded)
-    with pytest.raises(LLMError, match="503"):
+    with pytest.raises(LLMUnavailableError, match="503"):  # so a FallbackLLM moves on
         await g.structured(PROMPT, {"x": "y"}, Answer)
     assert len(models.calls) == 1
 

@@ -85,6 +85,20 @@ class LLMRateLimitError(LLMError):
 
     RATE_LIMIT_MARK = "rate limit"  # every message contains this, for errors kept as text
 
+    def __init__(self, message: str, *, retry_after_s: float | None = None) -> None:
+        super().__init__(message)
+        # How long the provider says to wait, when it says (a per-day cap is
+        # hours, a per-minute one seconds). FallbackLLM rests the model this long.
+        self.retry_after_s = retry_after_s
+
+
+class LLMUnavailableError(LLMError):
+    """The provider is overloaded or down (5xx), or the request is too big for it.
+
+    Not the caller's fault and not about this prompt: another provider may
+    well answer, so FallbackLLM moves on instead of failing.
+    """
+
 
 class LLMRefusalError(LLMError):
     """The model (and any fallback) declined the request on safety grounds."""

@@ -77,7 +77,7 @@ flowchart LR
     worker -->|agents call tools| tmcp & cmcp
     tmcp & cmcp --> pg
     worker -->|progress events| redis -->|SSE| api
-    worker --> llm[LLM<br/>Gemini or Claude]
+    worker --> llm[LLM<br/>Gemini, Claude or Groq]
     worker --> notify[Telegram + email digest]
 ```
 
@@ -278,8 +278,9 @@ The short version. The reasoning, with the measurements, is in
 - **Retrieval, never the whole PDF.** Page-aware chunks, tables kept whole,
   hybrid search (semantic + keyword, Reciprocal Rank Fusion), and a token
   budget on what the LLM sees.
-- **The LLM sits behind one interface.** It covers Gemini, Claude and a fake
-  for tests. The model name and prompt version are stored with every analysis,
+- **The LLM sits behind one interface.** It covers Gemini, Claude, Groq and a
+  fake for tests. A fallback chain behind the same interface moves to the next
+  model when one is rate-limited or down, and records which model answered. The model name and prompt version are stored with every analysis,
   and prompts are versioned with their output schemas: editing a shipped prompt
   fails a test.
 - **Polite, legal ingestion.** Public listing pages only. The fetcher obeys

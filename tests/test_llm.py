@@ -263,6 +263,7 @@ def test_api_key_from_settings_reaches_the_client(
     # .env is loaded into Settings, not os.environ; get_llm must pass it on.
     monkeypatch.setenv("LLM_PROVIDER", "anthropic")  # .env may select another provider
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-real")
+    monkeypatch.setenv("LLM_FALLBACKS", "")  # .env may configure a chain
     get_settings.cache_clear()
     try:
         llm = get_llm()

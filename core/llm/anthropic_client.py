@@ -26,6 +26,7 @@ from core.llm.client import (
     LLMRateLimitError,
     LLMRefusalError,
     LLMResult,
+    LLMUnavailableError,
     PromptSpec,
     Usage,
 )
@@ -97,12 +98,16 @@ class AnthropicLLM:
                 f"Anthropic rate limit reached after retries (request {exc.request_id})"
             ) from exc
         except anthropic.APIStatusError as exc:
+            if exc.status_code >= 500:
+                raise LLMUnavailableError(
+                    f"Anthropic API unavailable: {exc.status_code} (request {exc.request_id})"
+                ) from exc
             # Log-safe: status + request id, never the prompt (it holds tender text).
             raise LLMError(
                 f"Anthropic API error {exc.status_code} (request {exc.request_id})"
             ) from exc
         except anthropic.APIConnectionError as exc:
-            raise LLMError("could not reach the Anthropic API") from exc
+            raise LLMUnavailableError("could not reach the Anthropic API") from exc
         except ValidationError as exc:
             # The SDK parses during the call, so an answer cut off at
             # max_tokens surfaces here as invalid JSON, before stop_reason

@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     # Which LLMClient get_llm() builds. "gemini" runs on Google's free tier
     # (prompts may be used by Google: demo data only, see docs/agents.md).
-    llm_provider: Literal["anthropic", "gemini"] = "anthropic"
+    llm_provider: Literal["anthropic", "gemini", "groq"] = "anthropic"
     gemini_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY")
     )
@@ -67,6 +67,16 @@ class Settings(BaseSettings):
     # Free-tier capacity on the newest models is shed first under load (503s).
     # After the SDK's retries, an overloaded request is re-sent to this model.
     gemini_fallback_model: str | None = "gemini-3.5-flash-lite"
+    # Groq (core/llm/groq_client.py): a second free tier, used as a fallback.
+    groq_api_key: SecretStr | None = None
+    groq_free_tier: bool = True
+    # Models to try, in order, when the main one (LLM_PROVIDER / LLM_MODEL)
+    # is rate-limited or down: "provider:model,provider:model". Empty = none.
+    # e.g. gemini:gemini-3.5-flash-lite,groq:openai/gpt-oss-120b
+    # Evals ignore it: a score must come from one model (see core/llm/fallback.py).
+    llm_fallbacks: str = ""
+    # How long to skip a rate-limited model when the provider doesn't say.
+    llm_fallback_cooldown_s: float = 60.0
     # Tracing (core/tracing.py): OpenTelemetry spans sent over OTLP/HTTP.
     # Unset = off. Local Phoenix: http://phoenix:6006/v1/traces in Docker.
     tracing_endpoint: str | None = None
@@ -126,6 +136,7 @@ DEFAULT_MODELS = {
     # comparable. Google may still serve a newer version under this id; the
     # version that actually answered is recorded per call (Usage.model).
     "gemini": "gemini-3.5-flash",
+    "groq": "openai/gpt-oss-120b",
 }
 
 

@@ -55,6 +55,39 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### Model fallback chain and Groq (Phase 11a)
+
+- **Why.** On Gemini's free tier, a spent quota stopped every analysis with
+  a rate-limit error. Quotas are per model and per provider, so another model
+  can usually answer.
+- **`FallbackLLM`** (core/llm/fallback.py) is itself an `LLMClient`, so no
+  node changes. It tries the models in `LLM_FALLBACKS` in order:
+  - a rate limit (`LLMRateLimitError`) rests that model for the wait the
+    provider gave (a Gemini per-day quota: an hour), else 60 s, and moves on;
+  - overloaded, down or "request too large" (`LLMUnavailableError`) moves on
+    with no rest;
+  - any other error (bad JSON, refusal, truncation) is raised: it is about the
+    prompt, and a fallback would hide it.
+- **Rests are process-wide.** `get_llm()` builds a chain per task; the rest
+  table is shared, so the next task skips a spent model without calling it.
+- **Which model answered** is in each call's `Usage.model` and
+  `fallback_used`, so audit_log and the trace show it. The analysis keeps
+  the configured (first) model's name.
+- **Evals pin one model** (`get_llm(fallbacks=False)`): a score that mixes
+  two models measures neither.
+- **Groq client** (core/llm/groq_client.py): the OpenAI-compatible API over
+  httpx, no SDK. Structured output via `json_schema` with `strict` off
+  (strict mode forbids optional fields), validated with the Pydantic model
+  as for Gemini. Short 429 waits (≤ 20 s) are waited out; longer ones go to
+  the chain.
+- **Limit measured on 2026-12-13:** Groq's free chat models (gpt-oss-120b,
+  gpt-oss-20b, qwen3.8-27b) allow 8K tokens a minute. A full extraction
+  (up to ~13K tokens) is refused with 413, which the chain treats as "try
+  the next model". So Groq covers the checkers, rerank and Q&A, and Gemini
+  flash-lite is the extraction fallback.
+- **Free tiers are for public tender text and synthetic data only**, as with
+  Gemini.
+
 ### ISO standards and measuring the gain (Phase 10c)
 
 - **One "iso" document type was too coarse.** A real model merged "ISO 9001
