@@ -2,14 +2,13 @@ import { Suspense } from "react";
 import { NoCompany } from "@/components/NoCompany";
 import { AnalyseButton } from "@/components/tenders/AnalyseButton";
 import { DeleteTenderButton } from "@/components/tenders/DeleteTenderButton";
-import { rejectedOf } from "@/components/tenders/NotATender";
 import { SearchBox } from "@/components/tenders/SearchBox";
 import { UploadTender } from "@/components/tenders/UploadTender";
 import { Card, Table, Tag, Td, THead, Th, Tr } from "@/components/ui";
 import { api, currentCompanyId, unwrap } from "@/lib/api/server";
 import type { TenderView } from "@/lib/api/types";
 import { daysLeft, daysLeftLabel, inrShort, shortDate, URGENT_DAYS } from "@/lib/format";
-import { latestPerTender, tenderLine } from "@/lib/tenders";
+import { latestPerTender, rejectedOf, tenderLine } from "@/lib/tenders";
 
 export const metadata = { title: "Tenders" };
 
@@ -138,6 +137,7 @@ function TenderRow({
             rejected={rejectedOf(t)}
             // Its only PDF was rejected: "Delete upload" there removes the tender.
             ownTender={t.owned && (t.documents?.length ?? 0) <= 1}
+            align="end"
           />
           {t.owned && t.pdf_status !== "rejected" && <DeleteTenderButton tenderId={t.id} title={t.title} />}
         </div>

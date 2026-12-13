@@ -10,12 +10,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui";
 import { analyseAnyway, analyseUploaded, deleteDocument, deleteTender } from "@/lib/api/actions";
+import type { Rejected } from "@/lib/tenders";
 
-export interface Rejected {
-  tenderId: string;
-  documentId: string;
-  reason: string;
-}
+export type { Rejected } from "@/lib/tenders";
 
 type Busy = "idle" | "reading" | "starting" | "deleting";
 
@@ -85,16 +82,3 @@ export function NotATender({
   );
 }
 
-/** The rejected PDF of a tender, if the person's company uploaded it. */
-export function rejectedOf(t: {
-  id: string;
-  documents?: { id: string; parse_status: string; parse_error?: string | null; uploaded_by_you?: boolean }[];
-}): Rejected | null {
-  const doc = t.documents?.find((d) => d.parse_status === "rejected" && d.uploaded_by_you);
-  if (!doc) return null;
-  return {
-    tenderId: t.id,
-    documentId: doc.id,
-    reason: doc.parse_error ?? "This doesn't look like a tender document.",
-  };
-}

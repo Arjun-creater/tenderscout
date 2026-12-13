@@ -35,6 +35,7 @@ async def _fetch(source: str) -> dict[str, Any]:
         "tenders_new": stats.tenders_new,
         "tenders_updated": stats.tenders_updated,
         "documents_queued": len(stats.documents_new),
+        "stopped_early": stats.stopped_early,
         "errors": stats.errors[:20],
     }
 

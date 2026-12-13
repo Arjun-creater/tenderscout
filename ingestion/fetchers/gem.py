@@ -57,6 +57,12 @@ def extract_csrf(html: str) -> str:
     return m.group(1) or m.group(2)
 
 
+def is_reverse_auction(doc: dict[str, Any]) -> bool:
+    """A reverse auction (GEM/yyyy/R/..., b_bid_type 2): the price round after a bid."""
+    number = str(_first(doc.get("b_bid_number")))
+    return str(_first(doc.get("b_bid_type"))) == "2" or "/R/" in number
+
+
 def document_b_id(doc: dict[str, Any]) -> Any:
     """The bid whose document holds the tender terms.
 
@@ -66,9 +72,7 @@ def document_b_id(doc: dict[str, Any]) -> Any:
     parent bid's document (b_id_parent), so that is the one to read.
     """
     parent = _first(doc.get("b_id_parent"))
-    number = str(_first(doc.get("b_bid_number")))
-    is_ra = str(_first(doc.get("b_bid_type"))) == "2" or "/R/" in number
-    return parent if is_ra and parent else _first(doc.get("b_id"))
+    return parent if is_reverse_auction(doc) and parent else _first(doc.get("b_id"))
 
 
 def parse_bid(doc: dict[str, Any]) -> TenderListing | None:
@@ -120,7 +124,10 @@ class GemFetcher(TenderFetcher):
                     "byType": "all",
                     "highBidValue": "",
                     "byEndDate": {"from": "", "to": ""},
-                    "sort": "Bid-Start-Date-Latest",  # newest first
+                    # Latest closing first: the bids with the most time left to
+                    # prepare. "Newest started first" returned mostly reverse
+                    # auctions closing within two days.
+                    "sort": "Bid-End-Date-Latest",
                 },
             }
             resp = await self.http.post(
@@ -135,6 +142,10 @@ class GemFetcher(TenderFetcher):
                 raise FetchError(f"GeM all-bids-data: unexpected response shape ({exc!r})") from exc
 
             for doc in docs:
+                # A reverse auction is open only to the parent bid's participants,
+                # so it is never a new opportunity for anyone using TenderScout.
+                if is_reverse_auction(doc):
+                    continue
                 if listing := parse_bid(doc):
                     yield listing
             if len(docs) < PAGE_SIZE or page * PAGE_SIZE >= int(body.get("numFound", 0)):

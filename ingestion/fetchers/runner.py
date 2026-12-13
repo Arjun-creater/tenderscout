@@ -34,6 +34,7 @@ class FetchStats:
     tenders_updated: int = 0
     documents_new: list[uuid.UUID] = field(default_factory=list)  # to enqueue for ingestion
     errors: list[str] = field(default_factory=list)
+    stopped_early: bool = False  # a listing page failed; the rest waits for the next run
 
 
 async def upsert_tender(session: AsyncSession, listing: TenderListing) -> tuple[uuid.UUID, bool]:
@@ -67,25 +68,35 @@ async def run_fetcher(
     max_documents: int,
 ) -> FetchStats:
     stats = FetchStats()
-    async for listing in fetcher.list_tenders(max_pages):
-        stats.listings_seen += 1
-        async with sessions() as session, session.begin():
-            tender_id, inserted = await upsert_tender(session, listing)
-        if inserted:
-            stats.tenders_new += 1
-        else:
-            stats.tenders_updated += 1
+    try:
+        async for listing in fetcher.list_tenders(max_pages):
+            stats.listings_seen += 1
+            async with sessions() as session, session.begin():
+                tender_id, inserted = await upsert_tender(session, listing)
+            if inserted:
+                stats.tenders_new += 1
+            else:
+                stats.tenders_updated += 1
 
-        if len(stats.documents_new) >= max_documents:
-            continue
-        for url in listing.document_urls:
-            try:
-                if doc_id := await download_document(fetcher.http, sessions, store, tender_id, url):
-                    stats.documents_new.append(doc_id)
-            except FetchError as exc:
-                # One bad document must not abort the whole run.
-                log.warning("document download failed: %s", exc)
-                stats.errors.append(str(exc))
+            if len(stats.documents_new) >= max_documents:
+                continue
+            for url in listing.document_urls:
+                try:
+                    doc_id = await download_document(fetcher.http, sessions, store, tender_id, url)
+                    if doc_id:
+                        stats.documents_new.append(doc_id)
+                except FetchError as exc:
+                    # One bad document must not abort the whole run.
+                    log.warning("document download failed: %s", exc)
+                    stats.errors.append(str(exc))
+    except FetchError as exc:
+        # A listing page failed (the portal dropped the connection, or now wants
+        # a login): stop paging, but keep what was already stored. Raising here
+        # would lose `documents_new`, so the PDFs already downloaded would never
+        # be queued for reading and would sit "pending" forever.
+        log.warning("listing stopped early after %d listings: %s", stats.listings_seen, exc)
+        stats.errors.append(f"listing stopped early: {exc}")
+        stats.stopped_early = True
     return stats
 
 

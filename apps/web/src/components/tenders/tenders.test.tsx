@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AnalyseButton } from "./AnalyseButton";
 import { CONFIRM_DELETE, DeleteTenderButton } from "./DeleteTenderButton";
-import { NotATender, rejectedOf } from "./NotATender";
+import { rejectedOf } from "@/lib/tenders";
+import { NotATender } from "./NotATender";
 import { UploadTender } from "./UploadTender";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));

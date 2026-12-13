@@ -11,7 +11,7 @@ from core.storage import InMemoryObjectStore
 from db.models import Tender, TenderDocument
 from db.models.enums import TenderSource
 from ingestion.fetchers.base import TenderFetcher, TenderListing
-from ingestion.fetchers.http import PoliteHttpClient
+from ingestion.fetchers.http import FetchError, PoliteHttpClient
 from ingestion.fetchers.runner import run_fetcher
 
 pytestmark = pytest.mark.db
@@ -110,3 +110,28 @@ async def test_bad_document_is_recorded_and_the_run_continues(
     assert stats.tenders_new == 2
     assert len(stats.documents_new) == 1
     assert stats.errors and "not a PDF" in stats.errors[0]
+
+
+class FlakyFetcher(FakeFetcher):
+    """Yields its listings, then the portal drops the connection on the next page."""
+
+    async def list_tenders(self, max_pages: int) -> AsyncIterator[TenderListing]:
+        for listing in self.listings:
+            yield listing
+        raise FetchError("POST https://portal.example/page-2: Server disconnected")
+
+
+async def test_a_failed_listing_page_keeps_what_was_already_fetched(
+    sessions: Sessions, store: InMemoryObjectStore, fixture_pdf: Callable[[str], bytes]
+) -> None:
+    # Seen on GeM: page 4 of the listing disconnected. Before, the whole run
+    # raised and the PDFs already downloaded were never queued for reading.
+    async with _http(fixture_pdf("text_tender.pdf")) as http:
+        fetcher = FlakyFetcher(http, [_listing("T-1"), _listing("T-2")])
+        stats = await run_fetcher(fetcher, sessions, store, max_pages=5, max_documents=10)
+
+    assert stats.stopped_early is True
+    assert (stats.listings_seen, stats.tenders_new) == (2, 2)
+    assert len(stats.documents_new) == 2  # returned, so the task queues them
+    assert any("listing stopped early" in e for e in stats.errors)
+    assert [t.source_ref for t in await _tenders(sessions)] == ["T-1", "T-2"]

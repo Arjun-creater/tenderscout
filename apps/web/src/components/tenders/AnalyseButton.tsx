@@ -32,6 +32,7 @@ export function AnalyseButton({
   source,
   rejected,
   ownTender = false,
+  align = "start",
 }: {
   tenderId: string;
   companyId: string;
@@ -43,6 +44,8 @@ export function AnalyseButton({
   rejected?: Rejected | null;
   /** The tender is the person's own upload. */
   ownTender?: boolean;
+  /** "end" in a right-aligned column (Tenders page), so the button and its hint line up there. */
+  align?: "start" | "end";
 }) {
   const router = useRouter();
   const attach = useAttachAndAnalyse(tenderId, companyId);
@@ -51,12 +54,13 @@ export function AnalyseButton({
 
   if (analysisId) {
     return (
-      <ButtonLink href={`/analyses/${analysisId}`} variant="ghost">
+      <ButtonLink href={`/analyses/${analysisId}`} variant="secondary" className="px-4 py-2">
         Open
       </ButtonLink>
     );
   }
 
+  const column = align === "end" ? "flex flex-col items-end gap-1 text-right" : "flex flex-col items-start gap-1";
   const shown = attach.rejected ?? rejected;
   if (shown) {
     return (
@@ -72,7 +76,7 @@ export function AnalyseButton({
   if (pdfStatus === "none" || pdfStatus === "failed" || pdfStatus === "rejected") {
     const busy = attach.step !== "idle";
     return (
-      <div className="flex flex-col items-start gap-1">
+      <div className={column}>
         <input {...attach.inputProps} />
         <Button variant="secondary" className="px-4 py-2" disabled={busy} onClick={attach.pick}>
           {!busy && <Paperclip className="size-4" aria-hidden />}
@@ -102,7 +106,7 @@ export function AnalyseButton({
 
   const reading = pdfStatus === "processing";
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className={column}>
       <Button
         variant="secondary"
         className="px-4 py-2"

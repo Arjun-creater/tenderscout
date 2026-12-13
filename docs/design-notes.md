@@ -48,6 +48,19 @@ Only portals whose fetcher sets `public_documents = True` are downloaded from;
 for portals behind a CAPTCHA (CPPP, state NIC portals) the person attaches
 the PDF they downloaded, and nothing tries to get past the CAPTCHA.
 
+**Which bids.** The listing is read latest-closing first
+(`Bid-End-Date-Latest`), so the bids with the most time left to prepare
+come first. Reverse auctions (`GEM/yyyy/R/...`) are skipped: only the parent
+bid's participants can join one. Newest-started-first, the earlier order,
+returned almost only reverse auctions closing within two days, which
+matching rightly filtered out (too soon to prepare). GeM has no "bids only"
+type filter; every type option mixes in reverse auctions.
+
+**A failed page keeps what came before.** If GeM drops the connection on a
+later listing page, the run stops paging but keeps the tenders and PDFs it
+already has, and queues those PDFs for reading. Before, the whole task
+failed, and PDFs already downloaded were never read ("Reading PDF…" forever).
+
 `tests/fixtures/gem_all_bids.json` is **reconstructed, not recorded**. To
 verify the field mapping, save a real response from your browser (DevTools →
 Network → `all-bids-data` → Save response) over that file and run

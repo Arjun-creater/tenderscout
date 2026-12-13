@@ -73,6 +73,28 @@ def test_a_reverse_auction_points_at_its_parent_bids_document() -> None:
     assert GemFetcher.document_url("kept", None) == "kept"
 
 
+async def test_gem_listing_skips_reverse_auctions() -> None:
+    # Only the parent bid's participants can join a reverse auction.
+    ra = {**GEM_JSON["response"]["response"]["docs"][0], "b_bid_number": ["GEM/2026/R/9"],
+          "b_bid_type": [2], "b_id": [99]}  # fmt: skip
+    body = json.loads(json.dumps(GEM_JSON))
+    body["response"]["response"]["docs"].insert(0, ra)
+    body["response"]["response"]["numFound"] = len(body["response"]["response"]["docs"])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if r := _robots(GEM_ROBOTS)(request):
+            return r
+        if request.method == "GET":
+            return httpx.Response(200, text=GEM_HTML, headers={"content-type": "text/html"})
+        return httpx.Response(200, json=body)
+
+    async with _client(handler) as http:
+        listings = [x async for x in GemFetcher(http).list_tenders(max_pages=1)]
+
+    assert "GEM/2026/R/9" not in [x.source_ref for x in listings]
+    assert [x.source_ref for x in listings] == ["GEM/2026/B/7654321", "GEM/2026/B/7654322"]
+
+
 def test_parse_bid_skips_rows_without_a_bid_number() -> None:
     assert parse_bid(GEM_JSON["response"]["response"]["docs"][2]) is None
 
@@ -104,6 +126,8 @@ async def test_gem_fetcher_does_what_the_browser_does() -> None:
     assert len(posts) == 1  # numFound=3 fits in one page: no pointless second request
     assert posts[0]["csrf_bd_gem_nk"] == ["8f14e45fceea167a5a36dedd4bea2543"]
     assert json.loads(posts[0]["payload"][0])["page"] == 1
+    # Latest closing first: most time left to prepare a bid.
+    assert json.loads(posts[0]["payload"][0])["filter"]["sort"] == "Bid-End-Date-Latest"
 
 
 async def test_gem_unexpected_json_shape_is_a_clear_error() -> None:

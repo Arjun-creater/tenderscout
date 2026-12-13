@@ -113,3 +113,26 @@ export function attachHint(source: string, pdfStatus: string): string {
   if (source === "gem") return "No document link on GeM";
   return "No PDF yet";
 }
+
+/** An uploaded PDF that didn't look like a tender, and why (NotATender shows it). */
+export interface Rejected {
+  tenderId: string;
+  documentId: string;
+  reason: string;
+}
+
+// Kept here, not in the "use client" NotATender module: the Tenders page is a
+// Server Component, and a server can't call a function exported from a client file.
+/** The rejected PDF of a tender, if the person's company uploaded it. */
+export function rejectedOf(t: {
+  id: string;
+  documents?: { id: string; parse_status: string; parse_error?: string | null; uploaded_by_you?: boolean }[];
+}): Rejected | null {
+  const doc = t.documents?.find((d) => d.parse_status === "rejected" && d.uploaded_by_you);
+  if (!doc) return null;
+  return {
+    tenderId: t.id,
+    documentId: doc.id,
+    reason: doc.parse_error ?? "This doesn't look like a tender document.",
+  };
+}
