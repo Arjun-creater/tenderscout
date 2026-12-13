@@ -61,6 +61,10 @@ class Cited(BaseModel):
     source_page: int = Field(ge=1, description="1-based page, as shown in a PDF viewer.")
     source_quote: str
     citation_verified: bool | None = None
+    # How it was verified (agents/citations.py): "exact", or "ocr_fuzzy" on a
+    # scanned page, with the similarity in percent. None = not verified.
+    citation_match: Literal["exact", "ocr_fuzzy"] | None = None
+    citation_similarity: float | None = None
 
 
 class Requirement(Cited):

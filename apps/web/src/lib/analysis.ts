@@ -18,6 +18,9 @@ export interface Requirement {
   source_page: number;
   source_quote: string;
   citation_verified?: boolean | null;
+  /** "ocr_fuzzy": matched a scanned page's OCR text closely, not word for word. */
+  citation_match?: "exact" | "ocr_fuzzy" | null;
+  citation_similarity?: number | null;
   conflict_label?: string | null;
   superseded_by?: string | null;
   superseded_reason?: string | null;

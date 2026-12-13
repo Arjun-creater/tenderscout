@@ -4,7 +4,16 @@ import uuid
 
 import pytest
 
-from agents.citations import CitationValidator, normalize, page_slice, quote_in_text
+from agents.citations import (
+    OCR_MIN_SIMILARITY,
+    CitationValidator,
+    Match,
+    long_numbers,
+    match_quote,
+    normalize,
+    page_slice,
+    quote_in_text,
+)
 from agents.state import Cited
 from agents.tools import McpTools
 from db.models.enums import TenderDocKind
@@ -105,3 +114,41 @@ async def test_validator_on_demo_tender(desktops: tuple[McpTools, TenderDetail])
     ]  # fmt: skip
     # Copies are returned; inputs are untouched.
     assert all(i.citation_verified is None for i in items)
+
+
+# --- scanned pages (Phase 10b) ----------------------------------------------------
+
+# What OCR made of a clause: a clause number misread, a stray mark, odd separators.
+OCR_PAGE = (
+    "-. 4.4 The bidder should have an average annual financial turnover of at least Rs\n"
+    "; 30.00,000/- during the last three years ending 31st March of the previous year."
+)
+CLEAN = (
+    "4.1 The bidder should have an average annual financial turnover of at least "
+    "Rs. 30,00,000/- during the last three years"
+)
+
+
+def test_a_clean_quote_of_a_scanned_clause_verifies_as_ocr_fuzzy() -> None:
+    m = match_quote(CLEAN, OCR_PAGE, ocr=True)
+    assert m.verified and m.kind == "ocr_fuzzy"
+    assert m.similarity is not None and OCR_MIN_SIMILARITY <= m.similarity < 100
+
+
+def test_the_same_quote_on_a_digital_page_must_match_exactly() -> None:
+    assert match_quote(CLEAN, OCR_PAGE, ocr=False).verified is False
+    assert match_quote(CLEAN, CLEAN, ocr=False) == Match(True, "exact")
+
+
+def test_a_different_amount_never_verifies_however_similar() -> None:
+    wrong = CLEAN.replace("30,00,000", "3,00,00,000")  # 98% similar text
+    assert match_quote(wrong, OCR_PAGE, ocr=True).verified is False
+
+
+def test_a_paraphrase_does_not_verify_on_a_scanned_page_either() -> None:
+    paraphrase = "Bidders need a three-year average turnover above thirty lakh rupees."
+    assert match_quote(paraphrase, OCR_PAGE, ocr=True).verified is False
+
+
+def test_ocr_digit_separators_read_as_the_same_number() -> None:
+    assert long_numbers("Rs. 30,00,000/-") == long_numbers("Rs ; 30.00,000/-") == {"3000000"}

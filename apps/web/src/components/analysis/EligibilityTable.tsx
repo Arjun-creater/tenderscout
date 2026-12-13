@@ -70,6 +70,14 @@ export function EligibilityTable({
                       page={req.source_page}
                       quote={req.source_quote}
                     />
+                    {req.citation_match === "ocr_fuzzy" && (
+                      <p
+                        className="mt-1 text-sm text-subtle"
+                        title="Scanned page: the quote matched the OCR text closely, with every amount exact"
+                      >
+                        scanned page, {Math.round(req.citation_similarity ?? 0)}% match
+                      </p>
+                    )}
                     {req.citation_verified === false && (
                       <p className="mt-1 text-sm text-warn" title="The quote wasn't found word for word in the PDF">
                         quote unverified

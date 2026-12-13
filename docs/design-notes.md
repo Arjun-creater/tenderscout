@@ -55,6 +55,27 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### Citations on scanned pages (Phase 10b)
+
+- **Exact matching stays the rule; OCR pages get a narrow exception.** A
+  model reading a scanned clause tends to quote it cleanly (OCR's "4.4"
+  quoted as "4.1"), so an exact check fails on a clause that is really
+  there and the analysis falls back to "needs review".
+- **Character-level similarity, ≥ 90%, per quote part** (rapidfuzz
+  `partial_ratio`). It forgives OCR's character noise but not a paraphrase,
+  which changes words, not characters.
+- **Every number of 4+ digits must be on the page exactly.** Similarity
+  alone accepts "Rs. 3,00,00,000" for "Rs. 30,00,000" (98%); a wrong amount
+  is the one mistake a citation check exists to catch. Digit separators are
+  ignored, since OCR reads "30,00,000" as "30.00,000".
+- **Only where the page was OCR'd** (`is_ocr` on the chunk). Digital pages
+  are still exact only.
+- **Recorded, and shown, as a weaker kind of verified:** `citation_match =
+  "ocr_fuzzy"` with the similarity; the web app says "scanned page, 96%
+  match" next to the page link.
+- **The perfect reader locates clauses the same way** and quotes the clean
+  label text, as a model does, so the product's check decides.
+
 ### Either/or criteria, MSE exemptions, other parties' criteria (Phase 10a)
 
 Found by the hard eval suite: each made a qualified company look "no bid".

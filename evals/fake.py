@@ -20,7 +20,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from agents.citations import normalize, page_slice
+from agents.citations import fuzzy_quote_in_text, normalize, page_slice
 from agents.prompts.experience_similarity_v1 import ProjectJudgement, SimilarityOutput
 from agents.prompts.extract_requirements_v3 import ExtractedRequirement, ExtractionOutput
 from agents.prompts.risk_analysis_v1 import ExtractedRisk, RiskOutput
@@ -43,14 +43,26 @@ def source_ref(tender_id: str) -> str:
 
 
 def locate(passages: str, quote: str) -> tuple[str, int] | None:
-    """(ref, page) of the retrieved passage + page containing `quote`, if any."""
+    """(ref, page) of the retrieved passage + page containing `quote`, if any.
+
+    Exact first. Then fuzzy, for scanned pages: OCR changed the text, but a
+    careful reader still finds the clause and quotes it cleanly, which is
+    what models do too ("4.4" read by OCR, quoted as "4.1"). Whether that
+    quote then verifies is up to the product's own citation check.
+    """
     want = normalize(quote)
+    pages = []
     for m in PASSAGE.finditer(passages):
         first, _, last = m["pages"].partition("-")
         start, end = int(first), int(last or first)
         for page in range(start, end + 1):
-            if want in normalize(page_slice(m["text"], start, end, page)):
-                return m["ref"], page
+            pages.append((m["ref"], page, page_slice(m["text"], start, end, page)))
+    for ref, page, text in pages:
+        if want in normalize(text):
+            return ref, page
+    for ref, page, text in pages:
+        if fuzzy_quote_in_text(quote, text) is not None:
+            return ref, page
     return None
 
 
