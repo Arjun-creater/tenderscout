@@ -144,6 +144,42 @@ def test_certificates() -> None:
     assert unknown.status is CheckStatus.UNCLEAR
 
 
+def iso_doc(title: str) -> CompanyDocumentInfo:
+    return doc(CompanyDocType.ISO, "valid", date(2030, 1, 1)).model_copy(update={"title": title})
+
+
+def iso_req(text: str) -> Requirement:
+    return req(category="certificate", doc_type=CompanyDocType.ISO, text=text)
+
+
+def test_an_iso_requirement_needs_the_same_standard() -> None:
+    q9001 = iso_doc("ISO 9001:2015 certificate")
+    # The hard-suite trap: a 9001 certificate does not meet a 27001 requirement,
+    # nor a merged "9001 and 27001" one.
+    r27001 = check_certificate(iso_req("Valid ISO/IEC 27001:2022 certificate"), [q9001])
+    assert r27001.status is CheckStatus.MISSING_DOC
+    assert "Missing: ISO 27001" in r27001.reason and "on file: ISO 9001" in r27001.reason
+    both = check_certificate(iso_req("Valid ISO 9001:2015 and ISO/IEC 27001 certificates"), [q9001])
+    assert both.status is CheckStatus.MISSING_DOC
+    # Held: met, with only the matching certificate as evidence.
+    q27001 = iso_doc("ISO-27001 information security")
+    ok = check_certificate(iso_req("ISO 9001 and ISO/IEC 27001"), [q9001, q27001])
+    assert ok.status is CheckStatus.MET and len(ok.evidence) == 2
+    assert (
+        check_certificate(iso_req("ISO 9001"), [q9001, q27001])
+        .evidence[0]
+        .description.startswith("ISO 9001")
+    )
+
+
+def test_iso_without_a_standard_on_either_side() -> None:
+    vague = iso_doc("Quality certificate")
+    asked = check_certificate(iso_req("Valid ISO 14001 certificate"), [vague])
+    assert asked.status is CheckStatus.UNCLEAR  # which standard is it? a person looks
+    # No standard named in the tender: any valid ISO certificate is enough, as before.
+    assert check_certificate(iso_req("Valid ISO certificate"), [vague]).status is CheckStatus.MET
+
+
 # --- experience ------------------------------------------------------------------
 
 

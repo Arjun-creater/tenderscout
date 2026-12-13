@@ -79,15 +79,12 @@ traps such as ISO 27001 where ISO 9001 is asked for, or a turnover criterion
 that applies to the OEM, not the bidder. Reports show core and hard in separate columns,
 because an average over both would hide the hard cases.
 
-Even the perfect reader doesn't reach 100% here (80% verdict accuracy), and
-that is the point: it shows what the pipeline outside the LLM can't do yet.
-
-- Noisy scans (T32, T39): OCR changes the text, so a correct quote can't be
-  matched to the page. The citation is unverified and the verdict falls back
-  to needs_review: safe, but not the answer.
-- Alternatives (T33) and waivers (T35): the checkers treat every criterion as
-  mandatory for everyone, so they wrongly say no_bid. Both are on the
-  future-work list.
+The first perfect-reader run reached only 80% here, which showed what the
+pipeline outside the LLM couldn't do: verify quotes on noisy scans (T32,
+T39), handle either/or criteria (T33) and MSE waivers (T35). Phase 10 fixed
+those (and two more that a real model exposed: another party's criteria,
+T34, and ISO standard numbers, T40); the perfect reader now scores 100% and
+Gemini 3.5 Flash-Lite 93%, up from 58%. See the README's eval section.
 
 ## Where the expected verdicts come from
 

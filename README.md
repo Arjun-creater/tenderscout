@@ -7,7 +7,7 @@ claim cites the tender page it came from, and a person always makes the
 final decision.
 
 FastAPI · LangGraph · MCP · Postgres + pgvector · Celery · Next.js. Swappable
-LLM: Gemini or Claude, plus a fake LLM for tests. 441 tests, `mypy --strict`, and
+LLM: Gemini or Claude, plus a fake LLM for tests. 458 tests, `mypy --strict`, and
 an eval suite of 40 labelled tenders.
 
 ## The problem
@@ -161,33 +161,52 @@ Full method and per-tender results: [evals/](evals/dataset/README.md) and
 - **Perfect reader:** a fake LLM that answers every call from the labels. Its
   score is the ceiling set by everything except the model.
 
-| Metric | Perfect reader: core | Perfect reader: hard | Gemini 3.5 Flash-Lite: core | Gemini 3.5 Flash-Lite: hard |
-|---|---|---|---|---|
-| Requirement extraction: precision / recall | 100% / 100% | 100% / 90% | 100% / 100% | 92% / 91% |
-| Citations whose quote is on the cited page | 100% | 100% | 100% | 96% |
-| Check status right | 100% | 96% | 100% | 93% |
-| **Verdict accuracy** | **100%** | **80%** | **99%** | **58%** |
-| Unsafe bids (said bid, answer was no bid) | 0 | 0 | 0 | 0 |
-| Latency per analysis (mean) | n/a (fake) | n/a (fake) | 7.4 s | 7.0 s |
-| LLM calls / tokens in / tokens out (mean) | | | 2.5 / 2,598 / 1,298 | 2.6 / 4,072 / 1,432 |
+The hard suite found real gaps, Phase 10 fixed them, and the same suite
+measured the gain. "Before" is the pipeline at prompt set `bid-v3`; "after"
+is `bid-v4` (Phase 10).
 
-The table is a snapshot from 13 Dec 2026 and still filling in:
-- **Flash-Lite:** 109 of 120 analyses done (90 core, 19 hard).
-- **Gemini 3.5 Flash:** 6 of 120 analyses done, all verdicts correct, but
-  about 55 s and 5,000 output tokens each.
-- Both run on Gemini's free tier, so cost is $0. A launchd job
-  (`make eval-schedule`) finishes them a little more each day.
+| Hard suite (10 tenders x 3 companies) | Perfect reader: before | Perfect reader: after | Gemini 3.5 Flash-Lite: before | Gemini 3.5 Flash-Lite: after |
+|---|---|---|---|---|
+| Requirement extraction: precision / recall | 100% / 90% | 100% / 100% | 92% / 91% | 95% / 98% |
+| Citations whose quote is on the cited page | 100% | 100% | 96% | 100% |
+| Check status right | 96% | 100% | 93% | 97% |
+| **Verdict accuracy** | **80%** | **100%** | **58%** (19 runs) | **93%** (30 runs) |
+| Unsafe bids (said bid, answer was no bid) | 0 | 0 | 0 | 0 |
+| Latency / LLM calls per analysis (mean) | n/a (fake) | n/a (fake) | 7.0 s / 2.6 | 7.7 s / 2.7 |
+
+On the 19 hard analyses both Flash-Lite runs share, correct verdicts went
+from 11 to 17. On the core suite, Flash-Lite already scored 99% (90 runs,
+`bid-v3`) and the perfect reader 100%.
+
+What changed, each found by a hard tender:
+- **Noisy scans** (T32, T39): a model quotes a scanned clause cleanly, but
+  OCR's text differs ("4.4" for "4.1"), so the exact citation check failed.
+  Scanned pages now accept a ≥ 90% character match, as long as every amount
+  matches exactly.
+- **Either/or criteria** (T33): "3 works of 40% or 2 of 50% or 1 of 80%" was
+  checked as three mandatory rules. Now the best-met option counts.
+- **MSE exemptions** (T35): small enterprises with a Udyam registration are
+  exempt from some criteria. Now recorded and applied.
+- **Another party's criteria** (T34): the OEM's ₹500 crore turnover was
+  compared with the bidder's. Now it goes to a person.
+- **ISO standards** (T40): one "ISO" document type covered every standard,
+  so an ISO 9001 certificate met an ISO 27001 requirement. Now the numbers
+  must match.
+
+The two remaining Flash-Lite misses are judgement calls, both on the safe
+side or debatable: it judged a CCTV network project not "similar" to
+networking work (T35), and asked for review where the answer was no bid
+(T36).
+
+Still running (Gemini free tier, $0; `make eval-schedule` resumes daily):
+`bid-v4` on the core suite for Flash-Lite, and Gemini 3.5 Flash (all verdicts
+right so far, but about 55 s and 5,000 output tokens per analysis).
 
 What the numbers say:
-- **The core suite no longer separates models.** A small, cheap model is
-  almost perfect on it, which is why the hard suite exists.
-- **The hard suite found gaps in the pipeline, not just in the model.** Even
-  the perfect reader drops to 80%, for two reasons:
-  - Text read by OCR from noisy scans differs from the quote, so citations
-    can't be verified. The verdict then falls back to "needs review", which is
-    safe but not the right answer.
-  - The checkers don't yet handle alternative criteria or the exemption for
-    micro and small enterprises (MSEs). Both are listed under future work.
+- **The core suite no longer separates models;** the hard suite does.
+- **Evaluate the system, not just the model.** Most of the hard-suite gap
+  was in code around the model (citation checks, rules, document types), and
+  the perfect reader showed it before any model was blamed.
 - **No unsafe bids anywhere.** The scoring policy turns doubt (an unverified
   citation, a missing document, a contradiction) into "needs review", never
   into "bid".
@@ -212,7 +231,7 @@ make analyze tender=DEMO-DESKTOPS-2026   # a bid analysis from the CLI, up to th
 make match && make digest                # daily matching + digest (email lands in Mailpit)
 make fetch source=gem                    # fetch GeM's public listing now (beat runs it daily)
 
-make test          # 441 tests; no real LLM or portal is ever called
+make test          # 458 tests; no real LLM or portal is ever called
 make lint          # ruff + mypy --strict
 make eval fake=1   # the eval suite with the perfect-reader fake LLM (free, ~5 min)
 make eval model=gemini-3.5-flash-lite    # the eval suite with a real model (resumable)
@@ -295,14 +314,10 @@ tests/             pytest; fixture PDFs in tests/fixtures/
 
 ## Future work
 
-- **Alternative criteria and MSE exemptions in the checkers.** The hard eval
-  suite shows both are needed. The eval oracle already implements the rules,
-  so the eval will show the gain.
-- **Citations on noisy scans:** accept a quote that matches the OCR text
-  closely enough (fuzzy matching with a threshold) and record how close it
-  was, instead of marking it unverified.
 - **More portals:** CPPP and state NIC portals, from their public listing pages.
   Their PDFs sit behind CAPTCHAs, so those stay with manual upload.
+- **A harder hard suite.** Both cheap models now pass most of it; the next
+  set should come from real tenders' failure modes, not the author's.
 - **Real tenders in the evals:** hand-labelled public tenders in the same
   label format, including Hindi and bilingual ones (bge-m3 and the OCR already
   handle Hindi).

@@ -12,6 +12,7 @@ documents, return {"results": [...]}. The `results` reducer appends, so the
 branches don't overwrite each other.
 """
 
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
@@ -179,6 +180,46 @@ async def financial_checker(state: BidState, runtime: Runtime[BidContext]) -> di
 # --- certificates -----------------------------------------------------------------
 
 
+# "ISO 9001:2015", "ISO/IEC 27001:2022", "ISO-14001". One document type
+# ("iso") covers every standard, so the number decides: an ISO 9001
+# certificate does not meet a requirement for ISO 27001 (hard eval suite, T40).
+ISO_STANDARD = re.compile(r"\bISO\s*(?:/\s*IEC\s*)?[-:]?\s*(\d{4,5})\b", re.IGNORECASE)
+
+
+def iso_standards(text: str) -> set[str]:
+    return set(ISO_STANDARD.findall(text))
+
+
+def _iso_gap(
+    req: Requirement, wanted: set[str], usable: list[CompanyDocumentInfo]
+) -> CheckResult | None:
+    """A result if the company's valid ISO certificates don't cover every
+    standard the requirement names; None if they do."""
+    held = set().union(*(iso_standards(d.title) for d in usable))
+    missing = sorted(wanted - held)
+    if not missing:
+        return None
+    asked = ", ".join(f"ISO {n}" for n in sorted(wanted))
+    if any(not iso_standards(d.title) for d in usable):
+        # A certificate that doesn't say which standard: a person must look.
+        return CheckResult.for_requirement(
+            req,
+            "certificate",
+            CheckStatus.UNCLEAR,
+            f"The tender asks for {asked}; an ISO certificate on file doesn't name its "
+            "standard. Check which one it is.",
+        )
+    on_file = ", ".join(f"ISO {n}" for n in sorted(held)) or "none"
+    return CheckResult.for_requirement(
+        req,
+        "certificate",
+        CheckStatus.MISSING_DOC,
+        f"The tender asks for {asked}; on file: {on_file}. "
+        f"Missing: {', '.join(f'ISO {n}' for n in missing)}.",
+        missing_doc_type=CompanyDocType.ISO,
+    )
+
+
 def check_certificate(req: Requirement, documents: list[CompanyDocumentInfo]) -> CheckResult:
     if req.doc_type is None or req.doc_type is CompanyDocType.OTHER:
         return CheckResult.for_requirement(
@@ -189,6 +230,12 @@ def check_certificate(req: Requirement, documents: list[CompanyDocumentInfo]) ->
         )
     matches = [d for d in documents if d.doc_type == req.doc_type]
     usable = [d for d in matches if d.status in ("valid", "no_expiry")]
+    if req.doc_type is CompanyDocType.ISO and usable:
+        wanted = iso_standards(f"{req.text} {req.source_quote}")
+        if wanted and (gap := _iso_gap(req, wanted, usable)) is not None:
+            return gap
+        if wanted:
+            usable = [d for d in usable if iso_standards(d.title) & wanted]
     if usable:
         return CheckResult.for_requirement(
             req,

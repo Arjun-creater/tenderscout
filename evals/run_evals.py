@@ -132,7 +132,8 @@ async def run(args: argparse.Namespace) -> int:
     except LLMError as exc:
         print(exc, file=sys.stderr)
         return 1
-    run_dir = RESULTS / (args.run or ("perfect-reader" if args.fake else run_name(llm)))
+    default = f"perfect-reader-{PROMPT_SET}" if args.fake else run_name(llm)
+    run_dir = RESULTS / (args.run or default)
     run_dir.mkdir(parents=True, exist_ok=True)
     runs_file = run_dir / "runs.jsonl"
     meta = {

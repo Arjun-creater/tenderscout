@@ -55,6 +55,20 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### ISO standards and measuring the gain (Phase 10c)
+
+- **One "iso" document type was too coarse.** A real model merged "ISO 9001
+  and ISO/IEC 27001" into one requirement, and the company's 9001 certificate
+  met it. Splitting it wouldn't have helped: both halves would be "iso". So
+  the certificate check now reads the standard numbers from the requirement
+  and from the certificate titles: all of them must be held, a certificate
+  that names no standard means "unclear" (a person looks), and a tender that
+  names no standard accepts any valid ISO certificate, as before.
+- **Before/after on the same suite.** Results folders are named by model and
+  prompt set (`gemini-3.5-flash-lite-bid-v4`, `perfect-reader-bid-v4`), so
+  each Phase 10 change is measured against the run before it instead of
+  overwriting it.
+
 ### Citations on scanned pages (Phase 10b)
 
 - **Exact matching stays the rule; OCR pages get a narrow exception.** A
