@@ -7,10 +7,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button, Card, Chip, ScoreRing } from "@/components/ui";
+import { Button, ButtonLink, Card, Chip, ScoreRing } from "@/components/ui";
 import type { MissingDocument, Phase } from "@/lib/analysis";
 import { startAnalysis, submitDecision } from "@/lib/api/actions";
-import { ATTACH_LABEL, useAttachAndAnalyse } from "@/components/tenders/useAttachAndAnalyse";
 import type { AnalysisView } from "@/lib/api/types";
 import { longDate } from "@/lib/format";
 import { docTypeLabel, recommendationLook } from "@/lib/status";
@@ -207,13 +206,14 @@ function Actions({
   );
 }
 
-/** A failed run: try again, or attach the tender PDF if that was the problem. */
+/**
+ * A failed run: try again, or, if the PDF was the problem, upload it as the
+ * person's own tender (shared, fetched tenders take no attachments).
+ */
 function Failed({ a, companyId }: { a: AnalysisView; companyId: string }) {
   const router = useRouter();
-  const attach = useAttachAndAnalyse(a.tender_id, companyId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const attaching = attach.step !== "idle";
 
   async function again() {
     setBusy(true);
@@ -230,17 +230,16 @@ function Failed({ a, companyId }: { a: AnalysisView; companyId: string }) {
     <div>
       <p className="text-white/85">{a.error ?? "Something went wrong."}</p>
       <div className="mt-4 flex flex-wrap gap-3">
-        <input {...attach.inputProps} />
-        <Button variant="inverse" disabled={busy || attaching} onClick={again}>
+        <Button variant="inverse" disabled={busy} onClick={again}>
           {busy ? "Starting…" : "Run the analysis again"}
         </Button>
-        <Button variant="inverse-outline" disabled={busy || attaching} onClick={attach.pick}>
-          {attaching ? ATTACH_LABEL[attach.step as keyof typeof ATTACH_LABEL] : "Attach the tender PDF"}
-        </Button>
+        <ButtonLink href="/tenders" variant="inverse-outline">
+          Upload the tender PDF
+        </ButtonLink>
       </div>
-      {(error ?? attach.error) && (
+      {error && (
         <p role="alert" className="mt-3 text-bad-soft">
-          {error ?? attach.error}
+          {error}
         </p>
       )}
     </div>

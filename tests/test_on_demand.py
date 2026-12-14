@@ -163,7 +163,9 @@ async def test_never_downloads_from_a_portal_without_public_documents(
         )  # fmt: skip
     http, asked = portal(lambda _: httpx.Response(200, content=b"%PDF-1.7"))
     async with http:
-        with pytest.raises(TenderNotReadyError, match="Attach the tender document"):
+        with pytest.raises(
+            TenderNotReadyError, match="Upload the tender PDF from the Tenders page"
+        ):
             await ensure(sessions, tid, http, store, embedder)
     assert asked == []
 
@@ -192,7 +194,7 @@ async def test_download_failures_ask_the_person_to_attach_the_pdf(
     async with http:
         with pytest.raises(TenderNotReadyError, match=message) as err:
             await ensure(sessions, tid, http, store, embedder)
-    assert "attach the PDF yourself" in str(err.value) or "Attach the tender PDF" in str(err.value)
+    assert "Upload the tender PDF from the Tenders page" in str(err.value)
     async with sessions() as s:
         assert await s.scalar(select(func.count()).where(TenderDocument.tender_id == tid)) == 0
 
@@ -244,5 +246,5 @@ async def test_prepare_tender_reports_the_download_step_or_the_failure(
     async with sessions() as s:
         row = await s.get(Analysis, bad)
     assert row is not None and row.status is AnalysisStatus.FAILED
-    assert row.error and "Attach the tender document" in row.error
+    assert row.error and "Upload the tender PDF from the Tenders page" in row.error
     assert [e.event for e in await events.read(bad, None)] == ["failed"]

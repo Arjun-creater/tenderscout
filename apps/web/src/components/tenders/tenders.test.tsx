@@ -24,7 +24,6 @@ const actions = vi.hoisted(() => {
     ActionError,
     NotATenderError,
     uploadTender: vi.fn(),
-    attachTenderPdf: vi.fn(),
     analyseUploaded: vi.fn(),
     analyseAnyway: vi.fn(),
     deleteTender: vi.fn(),
@@ -72,7 +71,7 @@ describe("NotATender", () => {
     expect(actions.deleteDocument).not.toHaveBeenCalled();
   });
 
-  it("deletes only the attached PDF on someone else's tender", async () => {
+  it("deletes only the rejected PDF when the tender has other documents", async () => {
     actions.deleteDocument.mockResolvedValue(undefined);
     render(<NotATender rejected={rejected} companyId="c1" ownTender={false} />);
     fireEvent.click(screen.getByRole("button", { name: /Delete upload/ }));
@@ -121,10 +120,17 @@ describe("AnalyseButton", () => {
     expect(screen.getByRole("button", { name: "Analyse anyway" })).toBeTruthy();
   });
 
-  it("lets anyone else attach the right PDF", () => {
-    render(<AnalyseButton {...base} source="gem" pdfStatus="rejected" />);
-    expect(screen.getByRole("button", { name: "Attach PDF" })).toBeTruthy();
-    expect(screen.getByText("The attached PDF isn't a tender: attach the right one")).toBeTruthy();
+  it("never offers to attach a PDF to a shared tender", () => {
+    render(<AnalyseButton {...base} source="gem" pdfStatus="none" align="end" />);
+    expect(screen.queryByRole("button", { name: /Attach/ })).toBeNull();
+    expect(screen.getByText(/No document link on GeM/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Upload it" }).getAttribute("href")).toBe("/tenders");
+  });
+
+  it("tells the owner of an unreadable upload what to do", () => {
+    render(<AnalyseButton {...base} pdfStatus="failed" ownTender />);
+    expect(screen.getByText(/couldn't be read\. Delete this upload/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Upload it" })).toBeNull();
   });
 });
 

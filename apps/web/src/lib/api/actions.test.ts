@@ -7,7 +7,6 @@ import {
   ActionError,
   analyseAnyway,
   analyseUploaded,
-  attachTenderPdf,
   deleteDocument,
   deleteTender,
   NotATenderError,
@@ -101,17 +100,7 @@ describe("waitUntilParsed", () => {
   });
 });
 
-describe("attaching a PDF to a listed tender", () => {
-  it("sends it as the main document, not the API's default (corrigendum)", async () => {
-    const { client, requests } = fakeClient([
-      202,
-      { tender_id: T, document_id: D, parse_status: "pending", duplicate: false },
-    ]);
-    await attachTenderPdf(T, new File(["%PDF-1.7"], "tender.pdf", { type: "application/pdf" }), client);
-    expect(new URL(requests[0].url).pathname).toBe(`/tenders/${T}/documents`);
-    expect((await requests[0].formData()).get("kind")).toBe("main");
-  });
-
+describe("analysing an upload", () => {
   it("waits for the PDF to be read, then starts the analysis", async () => {
     const steps: string[] = [];
     const { client, requests } = fakeClient(

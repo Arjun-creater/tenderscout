@@ -516,8 +516,12 @@ export interface paths {
         put?: never;
         /**
          * Add Document
-         * @description Attach a PDF to a tender you can see: the main document of a fetched
-         *     tender whose portal won't serve it, or a corrigendum / annexure / BoQ.
+         * @description Attach a corrigendum / annexure / BoQ to a tender your company uploaded.
+         *
+         *     Fetched tenders are shared by every company, so nobody can add files to
+         *     one: a PDF attached there would be read by everyone's analyses, and could
+         *     be the wrong tender. When a portal won't serve a tender's PDF, upload it
+         *     as your own (private) tender instead.
          */
         post: operations["add_document_tenders__tender_id__documents_post"];
         delete?: never;

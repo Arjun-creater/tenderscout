@@ -90,26 +90,6 @@ export async function uploadTender(file: File, client: Client = browserApi) {
   );
 }
 
-/**
- * Attaches the tender document to a tender found on a portal without its PDF
- * (it's often behind a login, so the person downloads it themselves).
- */
-export async function attachTenderPdf(tenderId: string, file: File, client: Client = browserApi) {
-  return call(() =>
-    client.POST("/tenders/{tender_id}/documents", {
-      params: { path: { tender_id: tenderId } },
-      // "main": the API's default kind here is "corrigendum", for amendments.
-      body: { file: file as unknown as string, kind: "main" },
-      bodySerializer: (body) => {
-        const form = new FormData();
-        form.append("file", body.file as unknown as Blob);
-        form.append("kind", body.kind ?? "main");
-        return form;
-      },
-    }),
-  );
-}
-
 /** After an upload: wait until the PDF is read, then start the analysis. */
 export async function analyseUploaded(
   up: { tender_id: string; document_id: string; parse_status: string },

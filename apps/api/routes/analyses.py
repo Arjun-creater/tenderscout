@@ -37,7 +37,7 @@ from core.tasks import TaskQueue, get_task_queue
 from db.models import Analysis, AuditLog, Company, Tender, TenderDocument
 from db.models.enums import AnalysisStatus, HumanDecision, Recommendation
 from db.session import get_sessions
-from ingestion.fetchers.base import public_document_url
+from ingestion.fetchers.base import UPLOAD_IT, public_document_url
 
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
@@ -50,11 +50,10 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True)]
 SSE_BLOCK_MS = 10_000
 
 NOT_ANALYSABLE = {
-    "none": "This tender has no PDF, and its portal doesn't let us download it: "
-    "attach the tender document to analyse it.",
+    "none": "This tender has no PDF, and its portal doesn't let us download it. " + UPLOAD_IT,
     "processing": "The tender's PDF is still being read. Try again in a minute.",
-    "failed": "The tender's PDF couldn't be read: attach a text-based copy.",
-    "rejected": "The attached PDF doesn't look like a tender. Attach the tender document, "
+    "failed": "The tender's PDF couldn't be read. " + UPLOAD_IT,
+    "rejected": "The uploaded PDF doesn't look like a tender. Upload the tender document, "
     'or choose "Analyse anyway" if it is one.',
 }
 

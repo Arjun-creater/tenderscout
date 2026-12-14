@@ -431,3 +431,36 @@ async def test_fetched_tenders_cannot_be_deleted(
     view = (await db_client.get(f"/tenders/{tid}")).json()
     assert view["owned"] is False
     assert (await db_client.delete(f"/tenders/{tid}")).status_code == 403
+
+
+@pytest.mark.db
+async def test_nobody_can_attach_a_pdf_to_a_shared_tender(
+    db_client: AsyncClient,
+    sessions: Sessions,
+    store: InMemoryObjectStore,
+    queue: FakeTaskQueue,
+    fixture_pdf: Load,
+) -> None:
+    # A file on a fetched tender would be read by every company's analyses
+    # (and could be the wrong tender), so the only route is a private upload.
+    async with sessions() as s, s.begin():
+        tender = Tender(source=TenderSource.GEM, source_ref="GEM/2026/B/2", title="Shared")
+        s.add(tender)
+        await s.flush()
+        tid = tender.id
+
+    r = await db_client.post(
+        f"/tenders/{tid}/documents",
+        files=_pdf("main.pdf", fixture_pdf("text_tender.pdf")),
+        data={"kind": "main"},
+    )
+
+    assert r.status_code == 403
+    assert "Upload the tender PDF as your own tender" in r.json()["detail"]
+    assert store.objects == {}
+    assert queue.ingested == []
+    async with sessions() as s:
+        count = await s.scalar(
+            select(func.count()).select_from(TenderDocument).where(TenderDocument.tender_id == tid)
+        )
+    assert count == 0

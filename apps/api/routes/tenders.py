@@ -232,9 +232,20 @@ async def add_document(
     store: ObjectStore = Depends(get_object_store),
     queue: TaskQueue = Depends(get_task_queue),
 ) -> UploadResponse:
-    """Attach a PDF to a tender you can see: the main document of a fetched
-    tender whose portal won't serve it, or a corrigendum / annexure / BoQ."""
-    await visible_tender(session, tender_id, user)
+    """Attach a corrigendum / annexure / BoQ to a tender your company uploaded.
+
+    Fetched tenders are shared by every company, so nobody can add files to
+    one: a PDF attached there would be read by everyone's analyses, and could
+    be the wrong tender. When a portal won't serve a tender's PDF, upload it
+    as your own (private) tender instead.
+    """
+    tender = await visible_tender(session, tender_id, user)
+    if tender.owner_company_id != user.company_id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Shared tenders can't be changed. Upload the tender PDF as your own tender "
+            "instead: only your company will see it.",
+        )
     data = await _read_pdf(file)
     sha = hashlib.sha256(data).hexdigest()
 

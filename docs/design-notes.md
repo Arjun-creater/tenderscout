@@ -68,6 +68,21 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### No attachments on shared tenders (Phase 12d)
+
+- **Why:** "Attach PDF" let anyone add a file to a fetched GeM tender. That
+  tender is shared, so the file would be read by every company's analyses.
+  The tender check (12c) stops a resume, but not the *wrong* tender's PDF.
+- **Now:** `POST /tenders/{id}/documents` accepts files only on your own
+  uploaded tender (a corrigendum, annexure or BoQ for it); a shared tender
+  answers 403. The button is gone. Where a tender has no readable PDF, the
+  page says why and points to "Upload tender PDF", which makes a private
+  copy only your company sees.
+- **Little is lost:** GeM serves its PDFs publicly, so the worker downloads
+  them itself when a tender is analysed. Only tenders with no document link
+  (or a portal behind a CAPTCHA) need an upload. No user attachments on
+  shared tenders existed when this shipped, so nothing had to be removed.
+
 ### Private uploads, the tender check, delete (Phase 12c)
 
 - **Why:** with accounts, anyone could upload any PDF, and every upload was

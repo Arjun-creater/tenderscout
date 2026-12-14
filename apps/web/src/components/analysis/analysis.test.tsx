@@ -140,3 +140,14 @@ describe("decision", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/isn't waiting/);
   });
 });
+
+describe("a failed run", () => {
+  it("offers a re-run, and a private upload instead of attaching to the shared tender", () => {
+    const reason = "This tender has no PDF yet. Upload the tender PDF from the Tenders page to analyse it.";
+    screenFor(analysis({ status: "failed", error: reason }));
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run the analysis again" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Upload the tender PDF" }).getAttribute("href")).toBe("/tenders");
+    expect(screen.queryByRole("button", { name: /Attach/ })).toBeNull();
+  });
+});

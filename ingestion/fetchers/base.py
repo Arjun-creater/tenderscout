@@ -16,6 +16,12 @@ from pydantic import BaseModel, Field
 from db.models.enums import TenderSource
 from ingestion.fetchers.http import PoliteHttpClient
 
+# Fetched tenders are shared, so nobody attaches files to them (Phase 12d): when
+# the portal won't give us the PDF, the person uploads it as their own tender.
+UPLOAD_IT = (
+    "Upload the tender PDF from the Tenders page to analyse it; only your company will see it."
+)
+
 
 class TenderListing(BaseModel):
     """What a listing page tells us about one tender, before any PDF is read."""

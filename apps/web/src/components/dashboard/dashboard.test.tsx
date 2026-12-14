@@ -61,11 +61,15 @@ describe("MatchesTable", () => {
     expect(screen.getByRole("button", { name: "Analyse" }).getAttribute("title")).toMatch(/downloaded from GeM/);
   });
 
-  it("asks for the PDF only when TenderScout can't fetch it", () => {
+  it("points to a private upload when TenderScout can't fetch the PDF", () => {
+    // Shared tenders take no attachments (Phase 12d): the person uploads the
+    // PDF as their own tender instead.
     render(<MatchesTable matches={[match({ source: "cppp", pdf_status: "none" })]} companyId="c1" now={NOW} empty="none" />);
     expect(screen.queryByRole("button", { name: "Analyse" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Attach PDF" })).toBeTruthy();
-    expect(screen.getByText("CPPP needs a CAPTCHA to download")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Attach/ })).toBeNull();
+    expect(screen.getByText("PDF not available")).toBeTruthy();
+    expect(screen.getByText(/CPPP needs a CAPTCHA to download/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Upload it" }).getAttribute("href")).toBe("/tenders");
   });
 
   it("shows the empty message", () => {

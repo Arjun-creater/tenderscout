@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  attachHint,
+  missingPdfReason,
   filterMatches,
   groupByDay,
   isClosingSoon,
@@ -89,10 +89,11 @@ describe("display helpers", () => {
   });
 });
 
-it("says why a PDF must be attached", () => {
-  expect(attachHint("cppp", "none")).toBe("CPPP needs a CAPTCHA to download");
-  expect(attachHint("state", "none")).toBe("State portal needs a CAPTCHA to download");
-  expect(attachHint("gem", "none")).toBe("No document link on GeM");
-  expect(attachHint("manual", "none")).toBe("No PDF yet");
-  expect(attachHint("gem", "failed")).toMatch(/unreadable/);
+it("says why a tender's PDF isn't available", () => {
+  expect(missingPdfReason("cppp", "none")).toBe("CPPP needs a CAPTCHA to download");
+  expect(missingPdfReason("state", "none")).toBe("State portal needs a CAPTCHA to download");
+  expect(missingPdfReason("gem", "none")).toBe("No document link on GeM");
+  expect(missingPdfReason("manual", "none")).toBe("No PDF yet");
+  expect(missingPdfReason("gem", "failed")).toMatch(/couldn't be read/);
+  expect(missingPdfReason("gem", "rejected")).toMatch(/isn't a tender/);
 });

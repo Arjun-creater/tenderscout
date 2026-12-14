@@ -100,13 +100,14 @@ export function groupByDay<T>(items: T[], at: (item: T) => string): Array<{ day:
 }
 
 /**
- * Under "Attach PDF": why the person has to attach it. Only tenders we can't
- * fetch ourselves get the button; GeM documents are public and are
- * downloaded when the tender is analysed.
+ * Why a tender can't be analysed as it is. GeM documents are public and are
+ * downloaded when the tender is analysed; for the rest, the person uploads
+ * the PDF as their own (private) tender. Nobody attaches files to a shared,
+ * fetched tender (Phase 12d).
  */
-export function attachHint(source: string, pdfStatus: string): string {
-  if (pdfStatus === "failed") return "PDF unreadable: attach a text-based copy";
-  if (pdfStatus === "rejected") return "The attached PDF isn't a tender: attach the right one";
+export function missingPdfReason(source: string, pdfStatus: string): string {
+  if (pdfStatus === "failed") return "The PDF couldn't be read";
+  if (pdfStatus === "rejected") return "The PDF isn't a tender document";
   if (source === "cppp" || source === "state") {
     return `${sourceLabel(source)} needs a CAPTCHA to download`;
   }

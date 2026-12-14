@@ -22,7 +22,7 @@ from core.embeddings import Embedder
 from core.storage import ObjectStore
 from db.models import Tender, TenderDocument
 from db.models.enums import ParseStatus
-from ingestion.fetchers.base import public_document_url
+from ingestion.fetchers.base import UPLOAD_IT, public_document_url
 from ingestion.fetchers.http import AccessDeniedError, FetchError, PoliteHttpClient
 from ingestion.fetchers.runner import download_document
 from ingestion.parsing.ocr import OcrEngine
@@ -70,20 +70,17 @@ async def ensure_tender_pdf(
             continue
         if ParseStatus.REJECTED in statuses:
             raise TenderNotReadyError(
-                "The attached PDF doesn't look like a tender. Attach the tender document, "
+                "The uploaded PDF doesn't look like a tender. Upload the tender document, "
                 'or choose "Analyse anyway" if it is one.'
             )
         if statuses:  # every document failed to parse
-            raise TenderNotReadyError(
-                "The tender's PDF couldn't be read. Attach a text-based copy and analyse again."
-            )
+            raise TenderNotReadyError("The tender's PDF couldn't be read. " + UPLOAD_IT)
         break
 
     url = public_document_url(tender.source, tender.source_url, tender.raw_meta)
     if url is None:
         raise TenderNotReadyError(
-            "This tender has no PDF yet, and its portal doesn't let us download it. "
-            "Attach the tender document and analyse again."
+            "This tender has no PDF yet, and its portal doesn't let us download it. " + UPLOAD_IT
         )
     if on_download is not None:
         await on_download()
@@ -93,12 +90,11 @@ async def ensure_tender_pdf(
     except AccessDeniedError as exc:
         # Login, CAPTCHA or robots.txt: never worked around.
         raise TenderNotReadyError(
-            f"{portal} didn't allow the download ({exc}). Attach the tender PDF yourself."
+            f"{portal} didn't allow the download ({exc}). " + UPLOAD_IT
         ) from exc
     except FetchError as exc:
         raise TenderNotReadyError(
-            f"Couldn't download the tender PDF from {portal} ({exc}). "
-            "Try again later, or attach the PDF yourself."
+            f"Couldn't download the tender PDF from {portal} ({exc}). Try again later. " + UPLOAD_IT
         ) from exc
     if doc_id is None:
         # Someone attached or fetched a document meanwhile: wait for that one.
@@ -110,8 +106,7 @@ async def ensure_tender_pdf(
     result = await ingest_document(sessions, doc_id, store, embedder, ocr)
     if result.status is not ParseStatus.PARSED:
         raise TenderNotReadyError(
-            "The tender's PDF was downloaded but couldn't be read. "
-            "Attach a text-based copy and analyse again."
+            "The tender's PDF was downloaded but couldn't be read. " + UPLOAD_IT
         )
     log.info("fetched %s for tender %s: %d chunks", url, tender_id, result.chunk_count)
     return True
