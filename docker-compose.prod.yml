@@ -1,4 +1,6 @@
-# Production stack: `docker compose -f docker-compose.prod.yml up -d --build`.
+# Production stack: `docker compose -f docker-compose.prod.yml up -d --build`,
+# or with prebuilt images from Docker Hub (APP_IMAGE / WEB_IMAGE in .env):
+# `docker compose -f docker-compose.prod.yml pull && ... up -d --no-build`.
 # Standalone (not an override of docker-compose.yml) so nothing from the dev
 # stack leaks in: no source bind-mount, no --reload, no dev tools in the
 # image, no Mailpit, and no service published to the internet except Caddy.
@@ -9,7 +11,9 @@ x-app: &app
     context: .
     args:
       INSTALL_DEV: "false"
-  image: tenderscout-app:prod
+  # Ours, used by api, worker, beat, migrate and both MCP servers. Set
+  # APP_IMAGE to pull a prebuilt one (make images-push) instead of building.
+  image: ${APP_IMAGE:-tenderscout-app:prod}
   restart: unless-stopped
   env_file: .env
   environment: &app-env
@@ -61,7 +65,7 @@ services:
       context: apps/web
       args:
         API_URL: http://api:8000
-    image: tenderscout-web:prod
+    image: ${WEB_IMAGE:-tenderscout-web:prod}
     restart: unless-stopped
     environment:
       API_URL: http://api:8000

@@ -6,3 +6,12 @@
 .mypy_cache
 .ruff_cache
 apps/web/node_modules
+# Never into an image: every .env variant and key files (secrets come from the
+# server's .env at run time), local eval runs, and the web app (its own image).
+.env.*
+!.env.example
+*.pem
+*.key
+.claude
+evals/results
+apps/web

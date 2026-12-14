@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check
+.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check images images-check images-push
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -155,3 +155,26 @@ web-types:  ## Regenerate the web app's API types after changing an API model
 
 web-check:  ## Web: types, lint, tests, production build
 	cd apps/web && $(WEB_PATH) npm run typecheck && $(WEB_PATH) npm run lint && $(WEB_PATH) npm test && $(WEB_PATH) npm run build
+
+# --- prebuilt images (Docker Hub) ----------------------------------------------------
+# One repository, two tags per build: app-<commit> and web-<commit> (plus
+# app-latest / web-latest). A single repo stays free even when it's private.
+IMAGE_REPO ?= arjun394/tenderscout
+IMAGE_PLATFORM ?= linux/amd64
+TAG ?= $(shell git rev-parse --short HEAD)
+
+images: docker-check  ## Build the server images: make images [IMAGE_PLATFORM=linux/arm64]
+	@git diff --quiet HEAD -- . ':!evals/results' || { echo "Commit first: the image tag is the commit ($(TAG))."; exit 1; }
+	docker build --platform $(IMAGE_PLATFORM) --build-arg INSTALL_DEV=false -t $(IMAGE_REPO):app-$(TAG) -t $(IMAGE_REPO):app-latest .
+	docker build --platform $(IMAGE_PLATFORM) --build-arg API_URL=http://api:8000 -t $(IMAGE_REPO):web-$(TAG) -t $(IMAGE_REPO):web-latest apps/web
+
+images-check: docker-check  ## Fail if a built image contains a .env file or a key
+	sh scripts/check_image.sh $(IMAGE_REPO):app-$(TAG) /app
+	sh scripts/check_image.sh $(IMAGE_REPO):web-$(TAG) /web
+
+images-push: images images-check  ## Build, check and push both images (docker login first)
+	docker push $(IMAGE_REPO):app-$(TAG)
+	docker push $(IMAGE_REPO):app-latest
+	docker push $(IMAGE_REPO):web-$(TAG)
+	docker push $(IMAGE_REPO):web-latest
+	@echo "Server .env: APP_IMAGE=$(IMAGE_REPO):app-$(TAG) WEB_IMAGE=$(IMAGE_REPO):web-$(TAG)"

@@ -73,6 +73,35 @@ The first start downloads the embedding model (about 2.3 GB), and Caddy gets
 a certificate from Let's Encrypt. The `migrate` service applies the database
 schema before the API, worker and MCP servers start.
 
+### Or: prebuilt images from Docker Hub
+
+Building the web app needs a few GB of RAM; on a small server, build on your
+own machine instead and let the server only download. Both of our images live
+in one Docker Hub repository as tags (`app-<commit>`, `web-<commit>`), so it
+can be private on a free account.
+
+On your machine, with everything committed:
+
+```bash
+docker login -u arjun394        # an access token, not your password
+make images-push                # builds, checks for secrets, pushes
+```
+
+It prints the two image names. On the server, add them to `.env`, then:
+
+```bash
+docker login -u arjun394        # a read-only access token, if the repo is private
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d --no-build
+```
+
+The images hold code only. `.dockerignore` keeps every `.env` and key file
+out, and `make images-check` looks inside both images before anything is
+pushed; the secrets come from the server's `.env` when the containers start.
+Images are built for x86 servers; for an Arm one (Oracle A1, AWS Graviton)
+use `make images-push IMAGE_PLATFORM=linux/arm64`, which is slower on an
+Intel machine. To roll back, point `APP_IMAGE`/`WEB_IMAGE` at an older tag.
+
 ### Safety checks built in
 
 - `docker compose` refuses to start if a required secret is unset.
