@@ -11,6 +11,7 @@
  */
 import createClient from "openapi-fetch";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache } from "react";
 import { sessionToken } from "../session";
 import type { paths } from "../api-schema";
@@ -37,6 +38,10 @@ api.use({
  * catches a cookie the API no longer accepts.
  */
 export const currentUser = cache(async () => {
+  // Who's logged in is only known per request. Saying so first keeps Next from
+  // trying to prerender pages at build time (e.g. /about, whose sidebar shows
+  // the company), where there's no user and no API to ask.
+  await connection();
   const { data, response } = await api.GET("/auth/me");
   if (response.status === 401 || !data) redirect("/login");
   return data;
