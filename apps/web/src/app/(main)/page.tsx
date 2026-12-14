@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { ActivityFeed } from "@/components/dashboard/ActivityFeed";
 import { MatchesTable } from "@/components/dashboard/MatchesTable";
@@ -103,7 +104,17 @@ async function Matches({ companyId, searchParams }: { companyId: string; searchP
     <Card className="min-w-0">
       <CardHeader
         title="Matched tenders"
-        subtitle="Ranked by fit with your profile. Eligibility is checked when you analyse a tender."
+        subtitle={
+          <>
+            Open tenders the matching agent scored against your company profile each morning,
+            best fit first. 60% and above is a good fit (these go in your daily digest).
+            Eligibility is checked only when you analyse a tender. To see every tender, use the{" "}
+            <Link href="/tenders" className="underline">
+              Tenders page
+            </Link>
+            .
+          </>
+        }
         divided
         action={
           <nav aria-label="Filter matches" className="flex flex-wrap gap-2">
