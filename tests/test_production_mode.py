@@ -47,6 +47,15 @@ def test_each_dev_default_is_named(over: dict[str, Any], names: str) -> None:
     assert problem.startswith(names)
 
 
+def test_cloudflare_embeddings_need_their_credentials() -> None:
+    [problem] = production_problems(_settings(embeddings="cloudflare"))
+    assert problem.startswith("CLOUDFLARE_ACCOUNT_ID")
+    ready = _settings(
+        embeddings="cloudflare", cloudflare_account_id="acct", cloudflare_api_token="tok"
+    )
+    assert production_problems(ready) == []
+
+
 def test_email_is_optional() -> None:
     """No SMTP at all is allowed (no resets, no digest); a half-set-up one isn't."""
     assert production_problems(_settings(smtp_host=None, smtp_from="")) == []

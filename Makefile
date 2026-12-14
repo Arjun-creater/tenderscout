@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check images images-check images-push
+.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check images images-check images-push footprint
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -167,6 +167,9 @@ images: docker-check  ## Build the server images: make images [IMAGE_PLATFORM=li
 	@git diff --quiet HEAD -- . ':!evals/results' || { echo "Commit first: the image tag is the commit ($(TAG))."; exit 1; }
 	docker build --platform $(IMAGE_PLATFORM) --build-arg INSTALL_DEV=false -t $(IMAGE_REPO):app-$(TAG) -t $(IMAGE_REPO):app-latest .
 	docker build --platform $(IMAGE_PLATFORM) --build-arg API_URL=http://api:8000 -t $(IMAGE_REPO):web-$(TAG) -t $(IMAGE_REPO):web-latest apps/web
+
+footprint: docker-check  ## RAM per container + image and volume sizes: make footprint [project=tenderscout]
+	@sh scripts/footprint.sh $(or $(project),tenderscout)
 
 images-check: docker-check  ## Fail if a built image contains a .env file or a key
 	sh scripts/check_image.sh $(IMAGE_REPO):app-$(TAG) /app

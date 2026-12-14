@@ -22,6 +22,27 @@ published database ports) can reach the live site by accident.
   certificates). Use a paid tier for production: Anthropic, or Gemini/Groq
   on a paid plan whose terms exclude training.
 
+## How much server you need
+
+Measure it on any running stack with `make footprint` (RAM per container,
+image and volume sizes).
+
+| Mode | RAM | Disk | Server |
+| --- | --- | --- | --- |
+| Default: embedder on the server | about 4.5 GB (embedder 3.5-3.7 GB) | about 10 GB | 8 GB |
+| `EMBEDDINGS=cloudflare`, `EMBEDDER_REPLICAS=0` | about 0.8 GB idle, 1-1.5 GB busy | about 5 GB | 2-4 GB |
+
+The embedder (bge-m3) is most of it. With `EMBEDDINGS=cloudflare` the same
+model runs on Cloudflare Workers AI instead (free daily allowance, needs
+`CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` with Workers AI read
+access), so search and matching behave the same; the trade-off is that tender
+and profile text goes to Cloudflare to be embedded. On a 2 GB server also set
+`API_WORKERS=1` and `WORKER_CONCURRENCY=1`.
+
+Every service has a memory cap (`mem_limit`), so one runaway process is
+restarted on its own instead of starving the database. The worker runs the
+scheduler too (`celery worker -B`), which is right for one worker container.
+
 ## On Oracle Cloud's free tier (Arm)
 
 The Always Free Ampere A1 server (Arm, up to 12 GB RAM for new accounts)

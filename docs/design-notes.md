@@ -502,6 +502,13 @@ Full notes are in [docs/mcp.md](mcp.md). In short:
 - **Embeddings run in a separate TEI service.** This keeps torch (~2 GB) out
   of the app image. Each chunk stores `embedding_model`, so a model change can
   re-embed only the stale rows.
+- **The same model can also come from Cloudflare (`EMBEDDINGS=cloudflare`).**
+  The TEI container is ~3 GB of a ~4.5 GB stack, so it alone decides the
+  server size. Workers AI hosts the same bge-m3, so vectors from either
+  source share one space, keep the same `embedding_model` name and can be
+  mixed; both are stored as unit vectors (we normalise Cloudflare's, TEI is
+  asked to). Local stays the default because it keeps tender and profile text
+  on our server; Cloudflare trades that for running on a 2-4 GB machine.
 - **Uploads are checked by content, not by name.** The PDF magic bytes are
   checked, there's a hard size cap, and the file is hashed with sha256. The
   same PDF uploaded twice returns the existing tender. Writes go object →

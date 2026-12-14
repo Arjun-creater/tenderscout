@@ -35,10 +35,17 @@ class Settings(BaseSettings):
 
     health_check_timeout_s: float = 2.0
 
-    # Embeddings: HuggingFace text-embeddings-inference (TEI) serving bge-m3.
+    # Embeddings: bge-m3, from one of two places (same model, same vectors):
+    # - local: our own HuggingFace text-embeddings-inference (TEI) container.
+    #   Free and private, but the biggest thing we run (~3 GB RAM, 2.3 GB model).
+    # - cloudflare: Workers AI's @cf/baai/bge-m3. No container, so the whole
+    #   stack fits a 2-4 GB server; tender text is sent to Cloudflare.
+    embeddings: Literal["local", "cloudflare"] = "local"
     embedder_url: str = "http://localhost:8080"
     embedding_model: str = "BAAI/bge-m3"
     embed_batch_size: int = 32  # TEI's default max client batch
+    cloudflare_account_id: str | None = None
+    cloudflare_api_token: SecretStr | None = None  # Workers AI: Read permission is enough
 
     # Ingestion
     max_upload_mb: int = 50
@@ -195,6 +202,10 @@ def production_problems(s: Settings) -> list[str]:
         problems.append("S3_ACCESS_KEY: don't use the default")
     if not s.app_base_url.startswith("https://") or "localhost" in s.app_base_url:
         problems.append("APP_BASE_URL: the site's public https:// address (used in emailed links)")
+    if s.embeddings == "cloudflare" and not (s.cloudflare_account_id and s.cloudflare_api_token):
+        problems.append(
+            "CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN: needed for EMBEDDINGS=cloudflare"
+        )
     # Email is optional: with SMTP_HOST unset the site runs without password
     # resets or the email digest (the API logs a warning). Set, it must be real.
     if s.smtp_host == "mailpit":

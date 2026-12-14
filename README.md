@@ -8,7 +8,7 @@ final decision.
 
 FastAPI · LangGraph · MCP · Postgres + pgvector · Celery · Next.js. Swappable
 LLM: Gemini, Claude or Groq, with a fallback chain, plus a fake LLM for tests.
-573 tests (plus 137 web), `mypy --strict`, and an eval suite of 40 labelled tenders.
+578 tests (plus 137 web), `mypy --strict`, and an eval suite of 40 labelled tenders.
 
 ## The problem
 
@@ -232,7 +232,7 @@ make analyze tender=DEMO-DESKTOPS-2026   # a bid analysis from the CLI, up to th
 make match && make digest                # daily matching + digest (email lands in Mailpit)
 make fetch source=gem                    # fetch GeM's public listing now (beat runs it daily)
 
-make test          # 573 tests; no real LLM or portal is ever called
+make test          # 578 tests; no real LLM or portal is ever called
 make lint          # ruff + mypy --strict
 make eval fake=1   # the eval suite with the perfect-reader fake LLM (free, ~5 min)
 make eval model=gemini-3.5-flash-lite    # the eval suite with a real model (resumable)
