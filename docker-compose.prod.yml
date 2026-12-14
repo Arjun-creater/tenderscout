@@ -175,7 +175,9 @@ services:
       S3_BUCKET: ${S3_BUCKET:?}
 
   embedder:
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
+    # Arm servers (Oracle Cloud's free Ampere A1) need TEI's Arm build:
+    # EMBEDDER_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9
+    image: ${EMBEDDER_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-1.9}
     restart: unless-stopped
     command: >
       --model-id ${EMBEDDING_MODEL:-BAAI/bge-m3}

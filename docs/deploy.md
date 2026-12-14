@@ -20,6 +20,24 @@ published database ports) can reach the live site by accident.
   certificates). Use a paid tier for production: Anthropic, or Gemini/Groq
   on a paid plan whose terms exclude training.
 
+## On Oracle Cloud's free tier (Arm)
+
+The Always Free Ampere A1 server (Arm, up to 12 GB RAM for new accounts)
+runs the whole stack. Every image has an Arm build; only the embedder needs
+its Arm tag, so add to `.env`:
+
+```
+EMBEDDER_IMAGE=ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.9
+```
+
+Two Oracle-specific steps, or the site won't load:
+- **Open ports 80 and 443 twice:** in the VCN's security list (ingress
+  rules), and in the server's own firewall. Oracle's Ubuntu image blocks
+  everything except SSH with iptables.
+- **Keep it busy or upgrade the account:** Oracle reclaims free servers
+  that stay under 20% CPU, network and memory for 7 days. Upgrading to
+  Pay As You Go stops that; usage inside the free limits stays free.
+
 ## First deploy
 
 ```bash
