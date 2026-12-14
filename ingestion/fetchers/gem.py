@@ -28,6 +28,16 @@ DATA_URL = f"{BASE}/all-bids-data"
 DOC_URL = f"{BASE}/showbidDocument/{{b_id}}"
 PAGE_SIZE = 10  # GeM returns 10 bids per page
 
+# Two passes per run (the sort names come from the listing page's own JavaScript):
+# - newest published first: run daily, this catches every new bid on its first
+#   day with its whole bidding window ahead, and it stays stored until it
+#   closes, so coverage builds up day by day;
+# - latest closing first: bids with the most time left, which fills in those
+#   published before we started fetching.
+# Not "closing soonest": those pages are bids closing within hours, which
+# matching skips anyway (MATCH_MIN_DAYS_TO_DEADLINE).
+SORTS = ("Bid-Start-Date-Latest", "Bid-End-Date-Latest")
+
 _CSRF = re.compile(
     r"""csrf_bd_gem_nk['"]?\s*(?:[:=,]|value=)\s*['"]([0-9a-fA-F]{16,})['"]"""
     r"""|name=["']csrf_bd_gem_nk["'][^>]*value=["']([0-9a-fA-F]{16,})["']"""
@@ -112,9 +122,22 @@ class GemFetcher(TenderFetcher):
         return source_url
 
     async def list_tenders(self, max_pages: int) -> AsyncIterator[TenderListing]:
+        """Up to `max_pages` pages in each of SORTS, each bid once."""
         page_html = (await self.http.get(LISTING_PAGE)).text
         token = extract_csrf(page_html)
+        seen: set[str] = set()
+        for sort in SORTS:
+            async for doc in self._docs(token, sort, max_pages):
+                # A reverse auction is open only to the parent bid's participants,
+                # so it is never a new opportunity for anyone using TenderScout.
+                if is_reverse_auction(doc):
+                    continue
+                listing = parse_bid(doc)
+                if listing and listing.source_ref not in seen:
+                    seen.add(listing.source_ref)
+                    yield listing
 
+    async def _docs(self, token: str, sort: str, max_pages: int) -> AsyncIterator[dict[str, Any]]:
         for page in range(1, max_pages + 1):
             payload = {
                 "page": page,
@@ -124,10 +147,7 @@ class GemFetcher(TenderFetcher):
                     "byType": "all",
                     "highBidValue": "",
                     "byEndDate": {"from": "", "to": ""},
-                    # Latest closing first: the bids with the most time left to
-                    # prepare. "Newest started first" returned mostly reverse
-                    # auctions closing within two days.
-                    "sort": "Bid-End-Date-Latest",
+                    "sort": sort,
                 },
             }
             resp = await self.http.post(
@@ -140,13 +160,7 @@ class GemFetcher(TenderFetcher):
                 docs: list[dict[str, Any]] = body["docs"]
             except (ValueError, KeyError, TypeError) as exc:
                 raise FetchError(f"GeM all-bids-data: unexpected response shape ({exc!r})") from exc
-
             for doc in docs:
-                # A reverse auction is open only to the parent bid's participants,
-                # so it is never a new opportunity for anyone using TenderScout.
-                if is_reverse_auction(doc):
-                    continue
-                if listing := parse_bid(doc):
-                    yield listing
+                yield doc
             if len(docs) < PAGE_SIZE or page * PAGE_SIZE >= int(body.get("numFound", 0)):
                 return

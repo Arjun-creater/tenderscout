@@ -122,12 +122,48 @@ async def test_gem_fetcher_does_what_the_browser_does() -> None:
     async with _client(handler) as http:
         listings = [x async for x in GemFetcher(http).list_tenders(max_pages=5)]
 
+    # Both sort orders return the same bids here: each is listed once.
     assert [x.source_ref for x in listings] == ["GEM/2026/B/7654321", "GEM/2026/B/7654322"]
-    assert len(posts) == 1  # numFound=3 fits in one page: no pointless second request
+    # numFound=3 fits in one page: one request per sort order, no pointless second page.
+    assert len(posts) == 2
     assert posts[0]["csrf_bd_gem_nk"] == ["8f14e45fceea167a5a36dedd4bea2543"]
-    assert json.loads(posts[0]["payload"][0])["page"] == 1
-    # Latest closing first: most time left to prepare a bid.
-    assert json.loads(posts[0]["payload"][0])["filter"]["sort"] == "Bid-End-Date-Latest"
+    payloads = [json.loads(p["payload"][0]) for p in posts]
+    assert [p["page"] for p in payloads] == [1, 1]
+    # Newest published first (each new bid on its first day), then latest closing.
+    assert [p["filter"]["sort"] for p in payloads] == [
+        "Bid-Start-Date-Latest",
+        "Bid-End-Date-Latest",
+    ]
+
+
+async def test_gem_fetcher_pages_through_each_sort_order() -> None:
+    def page(sort: str, n: int) -> dict[str, object]:
+        docs = [
+            {"b_id": [f"{sort}{n}{i}"], "b_bid_number": [f"GEM/2026/B/{sort[4:9]}-{n}-{i}"],
+             "b_category_name": ["Laptops"], "b_bid_type": [1]}
+            for i in range(10)
+        ]  # fmt: skip
+        return {"response": {"response": {"numFound": 1000, "docs": docs}}}
+
+    seen: list[tuple[str, int]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if r := _robots(GEM_ROBOTS)(request):
+            return r
+        if request.method == "GET":
+            return httpx.Response(200, text=GEM_HTML, headers={"content-type": "text/html"})
+        payload = json.loads(parse_qs(request.content.decode())["payload"][0])
+        sort, n = payload["filter"]["sort"], payload["page"]
+        seen.append((sort, n))
+        return httpx.Response(200, json=page(sort, n))
+
+    async with _client(handler) as http:
+        listings = [x async for x in GemFetcher(http).list_tenders(max_pages=3)]
+
+    assert seen == [
+        (s, n) for s in ("Bid-Start-Date-Latest", "Bid-End-Date-Latest") for n in (1, 2, 3)
+    ]
+    assert len(listings) == 60 == len({x.source_ref for x in listings})
 
 
 async def test_gem_unexpected_json_shape_is_a_clear_error() -> None:

@@ -59,7 +59,10 @@ class Settings(BaseSettings):
     # Fetchers: identify ourselves honestly and go slowly.
     fetch_user_agent: str = "TenderScoutBot/0.1 (+https://tenderscout.in/about)"
     fetch_min_interval_s: float = 2.0  # per host
-    fetch_max_pages: int = 5  # listing pages per run, per portal
+    # Listing pages per sort order per run (GeM: 10 bids a page, two sort
+    # orders, so 15 pages is up to 300 bids and 30 requests, about a minute
+    # at fetch_min_interval_s).
+    fetch_max_pages: int = 15
 
     # LLM (core/llm). Credentials, in the order the client uses them:
     # 1. ANTHROPIC_API_KEY from the environment or .env (read here because

@@ -48,13 +48,20 @@ Only portals whose fetcher sets `public_documents = True` are downloaded from;
 for portals behind a CAPTCHA (CPPP, state NIC portals) the person attaches
 the PDF they downloaded, and nothing tries to get past the CAPTCHA.
 
-**Which bids.** The listing is read latest-closing first
-(`Bid-End-Date-Latest`), so the bids with the most time left to prepare
-come first. Reverse auctions (`GEM/yyyy/R/...`) are skipped: only the parent
-bid's participants can join one. Newest-started-first, the earlier order,
-returned almost only reverse auctions closing within two days, which
-matching rightly filtered out (too soon to prepare). GeM has no "bids only"
-type filter; every type option mixes in reverse auctions.
+**Which bids.** Each run reads two sort orders, 15 pages each (up to 300
+bids, about a minute of polite requests), and stores each bid once:
+newest published first (`Bid-Start-Date-Latest`), then latest closing first
+(`Bid-End-Date-Latest`). Run daily, the first pass catches every new bid on
+its first day with its whole bidding window ahead; stored bids stay until
+they close, so coverage builds up day by day instead of re-reading the same
+far-off bids. The second fills in bids published before fetching started.
+Reverse auctions (`GEM/yyyy/R/...`) are skipped: only the parent bid's
+participants can join one. (Newest-first was dropped once because its pages
+were mostly reverse auctions; with those skipped, the real bids left on
+those pages are exactly the new ones we want.)
+Not "closing soonest": those pages are bids closing within hours, which
+matching skips anyway. GeM has no "bids only" type filter; every type option
+mixes in reverse auctions.
 
 **A failed page keeps what came before.** If GeM drops the connection on a
 later listing page, the run stops paging but keeps the tenders and PDFs it
