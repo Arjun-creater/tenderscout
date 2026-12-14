@@ -30,6 +30,10 @@ def create_app() -> FastAPI:
         # Fail the deploy loudly rather than run live with dev secrets.
         raise RuntimeError("Not ready for production:\n- " + "\n- ".join(problems))
     production = settings.app_env == "production"
+    if production and not settings.smtp_host:
+        logging.getLogger(__name__).warning(
+            "SMTP_HOST is unset: running without email (no password resets, no email digest)"
+        )
     app = FastAPI(
         title="TenderScout API",
         version="0.1.0",

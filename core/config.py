@@ -195,9 +195,11 @@ def production_problems(s: Settings) -> list[str]:
         problems.append("S3_ACCESS_KEY: don't use the default")
     if not s.app_base_url.startswith("https://") or "localhost" in s.app_base_url:
         problems.append("APP_BASE_URL: the site's public https:// address (used in emailed links)")
-    if not s.smtp_host or s.smtp_host == "mailpit":
-        problems.append("SMTP_HOST: a real mail server (password resets and digests are emailed)")
-    if s.smtp_from.endswith(".local>") or s.smtp_from.endswith(".local"):
+    # Email is optional: with SMTP_HOST unset the site runs without password
+    # resets or the email digest (the API logs a warning). Set, it must be real.
+    if s.smtp_host == "mailpit":
+        problems.append("SMTP_HOST: a real mail server, or leave it unset to run without email")
+    if s.smtp_host and (not s.smtp_from or s.smtp_from.rstrip(">").endswith(".local")):
         problems.append("SMTP_FROM: an address on your own domain")
     return problems
 

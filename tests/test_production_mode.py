@@ -39,13 +39,20 @@ def test_dev_is_never_checked() -> None:
         ({"s3_access_key": "minioadmin"}, "S3_ACCESS_KEY"),
         ({"app_base_url": "http://localhost:3000"}, "APP_BASE_URL"),
         ({"smtp_host": "mailpit"}, "SMTP_HOST"),
-        ({"smtp_host": None}, "SMTP_HOST"),
         ({"smtp_from": "TenderScout <digest@tenderscout.local>"}, "SMTP_FROM"),
     ],
 )
 def test_each_dev_default_is_named(over: dict[str, Any], names: str) -> None:
     [problem] = production_problems(_settings(**over))
     assert problem.startswith(names)
+
+
+def test_email_is_optional() -> None:
+    """No SMTP at all is allowed (no resets, no digest); a half-set-up one isn't."""
+    assert production_problems(_settings(smtp_host=None, smtp_from="")) == []
+    assert production_problems(_settings(smtp_host="", smtp_from="")) == []
+    [problem] = production_problems(_settings(smtp_from=""))
+    assert problem.startswith("SMTP_FROM")
 
 
 def test_the_api_refuses_to_start_with_dev_secrets(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.runner import create_analysis
@@ -20,7 +20,7 @@ from apps.api.auth import SESSION_COOKIE
 from apps.api.main import create_app
 from apps.api.routes import auth as auth_routes
 from core.config import get_settings
-from db.models import Tender, User, UserSession
+from db.models import PasswordReset, Tender, User, UserSession
 from db.session import get_sessions
 from notifications.channels import SmtpConfig
 
@@ -250,6 +250,27 @@ async def test_password_reset_by_email(api: AsyncClient, outbox: list[dict[str, 
         "/auth/password-reset/confirm", json={"token": reset_token, "password": "another-1"}
     )
     assert reuse.status_code == 400 and "expired or was already used" in reuse.json()["detail"]
+
+
+async def test_without_email_reset_says_it_is_unavailable(
+    api: AsyncClient, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A site running without SMTP says so, the same way for every address,
+    and creates no reset link that could never be delivered."""
+    monkeypatch.setattr(auth_routes, "smtp_config", lambda _s: None)
+    await signup(api, "nomail@firm.example")
+    for email in ("nomail@firm.example", "nobody@firm.example"):
+        r = await api.post("/auth/password-reset", json={"email": email})
+        assert r.status_code == 503
+        assert r.json()["detail"] == auth_routes.RESET_UNAVAILABLE
+    async with sessions() as s:
+        resets = await s.scalar(
+            select(func.count())
+            .select_from(PasswordReset)
+            .join(User, User.id == PasswordReset.user_id)
+            .where(User.email == "nomail@firm.example")
+        )
+    assert resets == 0
 
 
 # --- abuse limits ------------------------------------------------------------------------

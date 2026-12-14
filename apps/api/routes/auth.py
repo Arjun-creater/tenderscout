@@ -139,6 +139,12 @@ async def me(user: CurrentUser, sessions: Sessions) -> Me:
     )
 
 
+RESET_UNAVAILABLE = (
+    "Password reset by email isn't available on TenderScout yet. "
+    "If you're locked out, contact the TenderScout team."
+)
+
+
 async def _send_reset(to: str, name: str, token: str) -> None:
     s = get_settings()
     cfg = smtp_config(s)
@@ -163,6 +169,10 @@ async def _send_reset(to: str, name: str, token: str) -> None:
 async def request_reset(body: ResetRequest, sessions: Sessions, tasks: BackgroundTasks) -> None:
     """Always 202, account or not; the email goes out after the response, so
     the response time doesn't reveal whether the account exists either."""
+    if smtp_config(get_settings()) is None:
+        # A site running without email can't send the link. Say so, the same
+        # way for every address, instead of a "check your inbox" that never comes.
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, RESET_UNAVAILABLE)
     async with sessions() as s:
         found = await accounts.start_reset(
             s, body.email, max_per_hour=get_settings().max_reset_emails_per_hour

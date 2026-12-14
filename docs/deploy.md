@@ -12,9 +12,11 @@ published database ports) can reach the live site by accident.
   Engine and the Compose plugin.
 - **A domain** whose DNS `A` record points at the server (and `www` too, if
   you want it redirected). Ports 80 and 443 open; nothing else.
-- **An SMTP provider** for password resets and the daily digest (for example
-  Amazon SES, Postmark, Brevo or Zoho Mail), with SPF and DKIM set up for
-  your domain so the emails aren't marked as spam.
+- **An SMTP provider (optional)** for password resets and the daily digest
+  (for example Brevo, Amazon SES, Postmark or Zoho Mail), with SPF and DKIM
+  set up for your domain so the emails aren't marked as spam. Without one the
+  site still runs: leave `SMTP_HOST` unset, and the forgot-password page says
+  resets aren't available while the digest goes out on Telegram only.
 - **An LLM key.** The Gemini and Groq free tiers may use prompts to train
   their models, and a live site processes real company data (turnover,
   certificates). Use a paid tier for production: Anthropic, or Gemini/Groq
@@ -53,8 +55,8 @@ Edit `.env` on the server (never commit it):
 | `DOMAIN` | `tenderscout.in` |
 | `POSTGRES_PASSWORD` | random, 16+ characters: `openssl rand -base64 24` |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | not `minioadmin`; secret random, 16+ characters |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | from your mail provider |
-| `SMTP_FROM` | `TenderScout <alerts@tenderscout.in>` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | from your mail provider; leave unset to run without email |
+| `SMTP_FROM` | `TenderScout <alerts@tenderscout.in>` (needed when `SMTP_HOST` is set) |
 | `LLM_PROVIDER`, its API key, `LLM_FALLBACKS` | see `.env.example` |
 | `TELEGRAM_BOT_TOKEN` | optional |
 
@@ -78,6 +80,7 @@ schema before the API, worker and MCP servers start.
   default: the `change-me` passwords, `minioadmin`, an `http://` or localhost
   `APP_BASE_URL`, Mailpit, or a `.local` sender address
   (`core/config.py: production_problems`). The log says which setting.
+  Email itself is optional: with no `SMTP_HOST` it logs a warning and runs.
 - The interactive API docs (`/docs`, `/openapi.json`) are off.
 - Only Caddy is published. Postgres, Redis, MinIO, the API and the MCP
   servers are reachable only inside the Docker network.
