@@ -19,6 +19,7 @@ from apps.api import accounts
 from apps.api.auth import SESSION_COOKIE
 from apps.api.main import create_app
 from apps.api.routes import auth as auth_routes
+from core.config import get_settings
 from db.models import Tender, User, UserSession
 from db.session import get_sessions
 from notifications.channels import SmtpConfig
@@ -249,3 +250,28 @@ async def test_password_reset_by_email(api: AsyncClient, outbox: list[dict[str, 
         "/auth/password-reset/confirm", json={"token": reset_token, "password": "another-1"}
     )
     assert reuse.status_code == 400 and "expired or was already used" in reuse.json()["detail"]
+
+
+# --- abuse limits ------------------------------------------------------------------------
+
+
+async def test_reset_emails_per_account_are_capped(
+    api: AsyncClient, outbox: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "max_reset_emails_per_hour", 2)
+    await signup(api, "flooded@firm.example")
+    for _ in range(4):
+        r = await api.post("/auth/password-reset", json={"email": "flooded@firm.example"})
+        assert r.status_code == 202  # the same answer every time: nothing to learn
+    assert len(outbox) == 2
+
+
+async def test_signups_per_hour_are_capped(
+    api: AsyncClient, sessions: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with sessions() as s:
+        already = await accounts.signups_in_last_hour(s)
+    monkeypatch.setattr(get_settings(), "max_signups_per_hour", already + 1)
+    await signup(api)
+    r = await api.post("/auth/signup", json=signup_body("second@firm.example"))
+    assert r.status_code == 429

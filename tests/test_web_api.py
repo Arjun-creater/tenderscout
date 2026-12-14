@@ -424,6 +424,21 @@ async def test_tender_search_detail_and_pdf(
         assert await s.get(Tender, tid) is not None
 
 
+async def test_open_search_hides_tenders_past_their_deadline(
+    api: AsyncClient, demo: dict[str, uuid.UUID], sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    # Still OPEN (the nightly job hasn't run yet) but nobody can bid any more.
+    async with sessions() as s, s.begin():
+        s.add(
+            Tender(
+                source=TenderSource.GEM, source_ref="GEM/2026/B/LATE", title="Closed this morning",
+                bid_deadline=datetime.now(UTC) - timedelta(hours=2),
+            )
+        )  # fmt: skip
+    refs = {t["source_ref"] for t in (await api.get("/tenders")).json()}
+    assert "GEM/2026/B/LATE" not in refs and "DEMO-DESKTOPS-2026" in refs
+
+
 async def test_cors_allows_only_the_web_app(api: AsyncClient) -> None:
     ok = await api.options(
         "/companies",

@@ -1,0 +1,30 @@
+# The only public entry point: HTTPS for {$DOMAIN}, proxied to the web app.
+# Caddy gets and renews the Let's Encrypt certificate itself; the domain's
+# DNS A record must point at this server and ports 80 and 443 must be open.
+# The API is not exposed: the browser reaches it as /api/... through Next.js.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Tender PDFs are capped at MAX_UPLOAD_MB (50) by the API; refuse anything
+	# much bigger here, before it is streamed through two more services.
+	request_body {
+		max_size 60MB
+	}
+
+	header {
+		# Browsers use HTTPS only for a year. Owned here because Caddy owns TLS.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy web:3000 {
+		# Analysis progress is a Server-Sent Events stream: pass each event on
+		# at once instead of buffering the response.
+		flush_interval -1
+	}
+}
+
+# www.{$DOMAIN} -> {$DOMAIN}
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

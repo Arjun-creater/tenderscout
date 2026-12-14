@@ -18,13 +18,13 @@ second gets 409.
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.runner import create_analysis
@@ -62,6 +62,44 @@ SETTLED_EVENT = {
     AnalysisStatus.COMPLETED: "completed",
     AnalysisStatus.FAILED: "failed",
 }
+
+
+async def _check_daily_limit(
+    sessions: async_sessionmaker[AsyncSession], company_id: uuid.UUID, kind: str
+) -> None:
+    """Cap LLM work per company per rolling 24 hours (settings.max_*_per_day).
+
+    Analyses and questions spend a quota every company shares (free-tier LLM
+    calls), so one account must not be able to use it all. Counted from the
+    rows the work leaves behind, so the cap needs no extra store.
+    """
+    s = get_settings()
+    since = datetime.now(UTC) - timedelta(days=1)
+    if kind == "analyses":
+        limit = s.max_analyses_per_day
+        stmt = select(func.count()).where(
+            Analysis.company_id == company_id, Analysis.created_at >= since
+        )
+    else:
+        limit = s.max_questions_per_day
+        stmt = (
+            select(func.count())
+            .select_from(AuditLog)
+            .join(Analysis, Analysis.id == AuditLog.analysis_id)
+            .where(
+                Analysis.company_id == company_id,
+                AuditLog.tool == "human.question",
+                AuditLog.created_at >= since,
+            )
+        )
+    async with sessions() as db:
+        used = await db.scalar(stmt) or 0
+    if used >= limit:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Your company has used today's {limit} {kind}. "
+            "The limit resets 24 hours after each one; try again later.",
+        )
 
 
 class StartAnalysis(BaseModel):
@@ -150,6 +188,7 @@ async def start_analysis(
     body: StartAnalysis, sessions: Sessions, queue: Queue, user: CurrentUser
 ) -> Accepted:
     check_company(user, body.company_id)
+    await _check_daily_limit(sessions, body.company_id, "analyses")
     async with sessions() as s:
         tender = await s.get(Tender, body.tender_id)
         if tender is None or not can_see(user, tender):  # another company's upload: 404
@@ -259,8 +298,13 @@ async def _enqueue_or_revert(
 
 @router.post("/{analysis_id}/questions", status_code=status.HTTP_202_ACCEPTED)
 async def ask_question(
-    analysis_id: OwnAnalysis, body: QuestionIn, sessions: Sessions, queue: Queue
+    analysis_id: OwnAnalysis,
+    body: QuestionIn,
+    sessions: Sessions,
+    queue: Queue,
+    user: CurrentUser,
 ) -> QuestionAccepted:
+    await _check_daily_limit(sessions, user.company_id, "questions")
     question_id = str(uuid.uuid4())
     await _accept_input(
         sessions,

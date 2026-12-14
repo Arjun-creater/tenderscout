@@ -8,7 +8,7 @@ final decision.
 
 FastAPI · LangGraph · MCP · Postgres + pgvector · Celery · Next.js. Swappable
 LLM: Gemini, Claude or Groq, with a fallback chain, plus a fake LLM for tests.
-548 tests (plus 137 web), `mypy --strict`, and an eval suite of 40 labelled tenders.
+571 tests (plus 137 web), `mypy --strict`, and an eval suite of 40 labelled tenders.
 
 ## The problem
 
@@ -232,7 +232,7 @@ make analyze tender=DEMO-DESKTOPS-2026   # a bid analysis from the CLI, up to th
 make match && make digest                # daily matching + digest (email lands in Mailpit)
 make fetch source=gem                    # fetch GeM's public listing now (beat runs it daily)
 
-make test          # 548 tests; no real LLM or portal is ever called
+make test          # 571 tests; no real LLM or portal is ever called
 make lint          # ruff + mypy --strict
 make eval fake=1   # the eval suite with the perfect-reader fake LLM (free, ~5 min)
 make eval model=gemini-3.5-flash-lite    # the eval suite with a real model (resumable)
@@ -250,6 +250,8 @@ make tracing-up    # Phoenix trace viewer on http://localhost:6006 (set TRACING_
 
 The MCP servers also run over stdio for Claude Desktop or the MCP Inspector;
 see [docs/mcp.md](docs/mcp.md). `make help` lists every target.
+
+To run it on a server with HTTPS, see [docs/deploy.md](docs/deploy.md).
 
 ## Design decisions
 
@@ -334,6 +336,6 @@ tests/             pytest; fixture PDFs in tests/fixtures/
 - **Real tenders in the evals:** hand-labelled public tenders in the same
   label format, including Hindi and bilingual ones (bge-m3 and the OCR already
   handle Hindi).
-- **Authentication and multiple companies per user** before any deployment.
-  Today the MCP ports are bound to localhost because there is no auth.
+- **Multiple companies per user**, and auth on the MCP servers (today they
+  are reachable only inside the Docker network).
 - **Download PDFs only for matched tenders**, not the first 20 in the listing.

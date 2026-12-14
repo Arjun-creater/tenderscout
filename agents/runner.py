@@ -31,11 +31,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.bid_graph import BidGraph, build_bid_graph
 from agents.context import BidContext
+from agents.nodes.load import AnalysisError
 from agents.prompts import PROMPT_SET
 from agents.state import Assessment, BidState, Decision, HumanInput
 from agents.tools import McpTarget, McpTools
 from core.events import EventBus, NullEventBus
-from core.llm import LLMClient
+from core.llm import LLMClient, LLMRateLimitError, LLMUnavailableError
 from core.tracing import AGENT, KIND, tracer
 from db.models import Analysis
 from db.models.enums import AnalysisStatus
@@ -202,7 +203,7 @@ async def _advance(
         await _stream(graph, graph_input, config, context, deps.events, analysis_id)
     except Exception as exc:
         log.exception("bid analysis %s failed", analysis_id)
-        error = f"{type(exc).__name__}: {exc}"[:2000]
+        error = user_error(exc)
         await save_analysis(deps.sessions, analysis_id, status=AnalysisStatus.FAILED, error=error)
         await deps.events.publish(analysis_id, "failed", {"error": error})
         raise
@@ -214,6 +215,34 @@ async def _advance(
     )
     await deps.events.publish(analysis_id, event, {"status": outcome.status})
     return outcome
+
+
+SUPPORT_EMAIL = "support@tenderscout.in"
+
+
+def user_error(exc: Exception) -> str:
+    """What a failed run tells the user.
+
+    The raw exception (class, provider message, sometimes a request URL) goes
+    to the log only: it means nothing to a business owner and can leak
+    internals. The user gets what happened and what to do next.
+    """
+    if isinstance(exc, AnalysisError):
+        return str(exc)  # written for the user ("upload the tender PDF ...")
+    if isinstance(exc, LLMRateLimitError):
+        return (
+            "The AI models have reached their usage limit for now. "
+            "Please run the analysis again in an hour."
+        )
+    if isinstance(exc, LLMUnavailableError):
+        return (
+            "The AI models are unavailable right now. "
+            "Please run the analysis again in a few minutes."
+        )
+    return (
+        "Something went wrong while analysing this tender. Please run it again; "
+        f"if it fails again, write to {SUPPORT_EMAIL}."
+    )
 
 
 async def _stream(

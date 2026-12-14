@@ -302,7 +302,7 @@ async def test_tender_without_documents_fails_cleanly(
         )
     assert row is not None
     assert row.status is AnalysisStatus.FAILED
-    assert row.error and "AnalysisError" in row.error
+    assert row.error and "no parsed documents" in row.error
 
 
 async def test_state_survives_checkpointing(

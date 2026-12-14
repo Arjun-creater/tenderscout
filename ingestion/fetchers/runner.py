@@ -12,13 +12,13 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import and_, case, func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.storage import ObjectStore, tender_document_key
 from db.models import Tender, TenderDocument
-from db.models.enums import TenderDocKind
+from db.models.enums import TenderDocKind, TenderStatus
 from ingestion.fetchers.base import TenderFetcher, TenderListing
 from ingestion.fetchers.http import FetchError, PoliteHttpClient
 
@@ -47,9 +47,23 @@ async def upsert_tender(session: AsyncSession, listing: TenderListing) -> tuple[
     )  # fmt: skip
     ins = insert(Tender).values(id=uuid.uuid4(), raw_meta=listing.raw, **values)
     updatable = {k: ins.excluded[k] for k in values if k not in ("source", "source_ref")}
+    # A closed tender listed again with a later deadline (a corrigendum
+    # extended it) is open again; any other status is kept as it is.
+    status = case(
+        (
+            and_(Tender.status == TenderStatus.CLOSED, ins.excluded.bid_deadline > func.now()),
+            TenderStatus.OPEN,
+        ),
+        else_=Tender.status,
+    )
     stmt = ins.on_conflict_do_update(
         index_elements=["source", "source_ref"],
-        set_={**updatable, "raw_meta": ins.excluded.raw_meta, "updated_at": func.now()},
+        set_={
+            **updatable,
+            "status": status,
+            "raw_meta": ins.excluded.raw_meta,
+            "updated_at": func.now(),
+        },
     ).returning(
         Tender.id,
         # Postgres trick: xmax is 0 for a freshly inserted row and non-zero for a

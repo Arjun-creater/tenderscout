@@ -1,0 +1,103 @@
+# Deploying TenderScout
+
+One Linux server running the whole stack with Docker Compose, behind Caddy for
+HTTPS. `docker-compose.prod.yml` is separate from the dev `docker-compose.yml`
+on purpose: nothing from the laptop setup (source mount, `--reload`, Mailpit,
+published database ports) can reach the live site by accident.
+
+## What you need
+
+- **A server**: 4 vCPU / 8 GB RAM / 60 GB disk is comfortable. The embedder
+  (bge-m3 on CPU) wants about 3 GB of RAM on its own. Ubuntu 24.04 with Docker
+  Engine and the Compose plugin.
+- **A domain** whose DNS `A` record points at the server (and `www` too, if
+  you want it redirected). Ports 80 and 443 open; nothing else.
+- **An SMTP provider** for password resets and the daily digest (for example
+  Amazon SES, Postmark, Brevo or Zoho Mail), with SPF and DKIM set up for
+  your domain so the emails aren't marked as spam.
+- **An LLM key.** The Gemini and Groq free tiers may use prompts to train
+  their models, and a live site processes real company data (turnover,
+  certificates). Use a paid tier for production: Anthropic, or Gemini/Groq
+  on a paid plan whose terms exclude training.
+
+## First deploy
+
+```bash
+git clone <repo> tenderscout && cd tenderscout
+cp .env.example .env
+```
+
+Edit `.env` on the server (never commit it):
+
+| Setting | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `DOMAIN` | `tenderscout.in` |
+| `POSTGRES_PASSWORD` | random, 16+ characters: `openssl rand -base64 24` |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | not `minioadmin`; secret random, 16+ characters |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | from your mail provider |
+| `SMTP_FROM` | `TenderScout <alerts@tenderscout.in>` |
+| `LLM_PROVIDER`, its API key, `LLM_FALLBACKS` | see `.env.example` |
+| `TELEGRAM_BOT_TOKEN` | optional |
+
+`DATABASE_URL`, `APP_BASE_URL`, `WEB_ORIGINS` and the internal service URLs
+are set by the compose file from these, so leave them as they are.
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml ps        # everything healthy?
+docker compose -f docker-compose.prod.yml logs -f api caddy
+```
+
+The first start downloads the embedding model (about 2.3 GB), and Caddy gets
+a certificate from Let's Encrypt. The `migrate` service applies the database
+schema before the API, worker and MCP servers start.
+
+### Safety checks built in
+
+- `docker compose` refuses to start if a required secret is unset.
+- With `APP_ENV=production` the API refuses to start while it still has a dev
+  default: the `change-me` passwords, `minioadmin`, an `http://` or localhost
+  `APP_BASE_URL`, Mailpit, or a `.local` sender address
+  (`core/config.py: production_problems`). The log says which setting.
+- The interactive API docs (`/docs`, `/openapi.json`) are off.
+- Only Caddy is published. Postgres, Redis, MinIO, the API and the MCP
+  servers are reachable only inside the Docker network.
+- Abuse limits: analyses and questions per company per day, reset emails per
+  account per hour, sign-ups per hour (`MAX_*` in `.env.example`).
+
+## Updating
+
+```bash
+git pull
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Migrations run automatically on every start.
+
+## Backups
+
+Two things hold data: Postgres (accounts, companies, tenders, analyses) and
+MinIO (the PDFs). Back up both, every night, to somewhere off the server.
+
+```bash
+# Database: a compressed dump.
+docker compose -f docker-compose.prod.yml exec -T postgres \
+  pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB" > "backup-$(date +%F).dump"
+
+# PDFs: copy the MinIO volume (or mirror the bucket with `mc mirror`).
+docker run --rm -v tenderscout_miniodata:/data -v "$PWD":/out alpine \
+  tar czf "/out/pdfs-$(date +%F).tgz" -C /data .
+```
+
+Restore a dump into an empty database with `pg_restore -d "$POSTGRES_DB" --clean`.
+Test a restore once before you need it.
+
+## Scheduled jobs (Celery beat, Asia/Kolkata)
+
+| Time | Job |
+| --- | --- |
+| 00:05 | Close tenders whose bid deadline has passed |
+| 06:30 | Fetch new tenders from GeM's public listing |
+| 07:30 | Match tenders to every company |
+| 08:00 | Send the daily digest |

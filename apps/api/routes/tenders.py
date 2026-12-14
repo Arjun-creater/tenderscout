@@ -18,7 +18,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -421,6 +421,10 @@ async def search_tenders(
     stmt = select(Tender).where(visible_tenders(user.company_id))
     if tender_status is not None:
         stmt = stmt.where(Tender.status == tender_status)
+    if tender_status is TenderStatus.OPEN:
+        # The nightly close_expired_tenders job marks these CLOSED; until it
+        # runs, a bid that closed this afternoon must not look open.
+        stmt = stmt.where(or_(Tender.bid_deadline.is_(None), Tender.bid_deadline >= func.now()))
     for word in q.split()[:10]:
         # Escape LIKE wildcards so "%" in a query is a literal character.
         escaped = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

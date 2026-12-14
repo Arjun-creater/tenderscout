@@ -82,6 +82,13 @@ def _bad(exc: accounts.AuthError, code: int = status.HTTP_400_BAD_REQUEST) -> HT
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
 async def signup(body: Signup, sessions: Sessions) -> SessionOut:
     async with sessions() as s:
+        # A site-wide brake on scripted sign-ups: each company gets daily
+        # matching (LLM calls), so mass-created accounts cost real quota.
+        if await accounts.signups_in_last_hour(s) >= get_settings().max_signups_per_hour:
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "Too many new accounts right now. Please try again in an hour.",
+            )
         try:
             _, new = await accounts.signup(
                 s,
@@ -157,7 +164,9 @@ async def request_reset(body: ResetRequest, sessions: Sessions, tasks: Backgroun
     """Always 202, account or not; the email goes out after the response, so
     the response time doesn't reveal whether the account exists either."""
     async with sessions() as s:
-        found = await accounts.start_reset(s, body.email)
+        found = await accounts.start_reset(
+            s, body.email, max_per_hour=get_settings().max_reset_emails_per_hour
+        )
         await s.commit()
     if found:
         user, token = found

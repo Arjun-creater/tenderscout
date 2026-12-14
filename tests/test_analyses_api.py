@@ -20,6 +20,7 @@ from agents.checkpoint import make_serializer
 from agents.runner import AgentDeps, advance
 from agents.state import HumanInput
 from apps.api.main import create_app
+from core.config import get_settings
 from core.events import InMemoryEventBus, get_event_bus
 from core.tasks import FakeTaskQueue, get_task_queue
 from db.models import Analysis, AuditLog, Tender, TenderDocument
@@ -390,3 +391,36 @@ async def test_full_flow_through_the_api(
         parse_sse((await api.get(f"/analyses/{analysis_id}/events")).text)[-1]["event"]
         == "completed"
     )
+
+
+# --- daily limits --------------------------------------------------------------------
+
+
+async def test_analyses_per_day_are_capped(
+    api: AsyncClient, demo: dict[str, uuid.UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "max_analyses_per_day", 2)
+    await start(api, demo)
+    await start(api, demo)
+    r = await api.post(
+        "/analyses", json={"tender_id": str(demo[DESKTOPS]), "company_id": str(demo["company"])}
+    )
+    assert r.status_code == 429
+    assert "today's 2 analyses" in r.json()["detail"]
+
+
+async def test_questions_per_day_are_capped(
+    api: AsyncClient,
+    demo: dict[str, uuid.UUID],
+    sessions: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "max_questions_per_day", 1)
+    analysis_id = await start(api, demo)
+    await set_status(sessions, analysis_id, AnalysisStatus.AWAITING_DECISION)
+    ask = {"question": "What is the EMD?"}
+    assert (await api.post(f"/analyses/{analysis_id}/questions", json=ask)).status_code == 202
+
+    await set_status(sessions, analysis_id, AnalysisStatus.AWAITING_DECISION)
+    r = await api.post(f"/analyses/{analysis_id}/questions", json=ask)
+    assert r.status_code == 429 and "today's 1 questions" in r.json()["detail"]

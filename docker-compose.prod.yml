@@ -1,0 +1,199 @@
+# Production stack: `docker compose -f docker-compose.prod.yml up -d --build`.
+# Standalone (not an override of docker-compose.yml) so nothing from the dev
+# stack leaks in: no source bind-mount, no --reload, no dev tools in the
+# image, no Mailpit, and no service published to the internet except Caddy.
+# Setup, secrets and backups: docs/deploy.md.
+
+x-app: &app
+  build:
+    context: .
+    args:
+      INSTALL_DEV: "false"
+  image: tenderscout-app:prod
+  restart: unless-stopped
+  env_file: .env
+  environment: &app-env
+    APP_ENV: production
+    # ${VAR:?} stops `docker compose` with a message when a secret is unset.
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+    REDIS_URL: redis://redis:6379/0
+    S3_ENDPOINT_URL: http://minio:9000
+    S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+    S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+    EMBEDDER_URL: http://embedder:80
+    TENDER_MCP_URL: http://tender-mcp:8101/mcp
+    COMPANY_MCP_URL: http://company-mcp:8102/mcp
+    APP_BASE_URL: https://${DOMAIN:?}
+    WEB_ORIGINS: https://${DOMAIN:?}
+    SMTP_HOST: ${SMTP_HOST:?}
+    SMTP_FROM: ${SMTP_FROM:?}
+  depends_on: &app-deps
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    minio-init:
+      condition: service_completed_successfully
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  # The only service with public ports: HTTPS in front of the web app.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"  # HTTP/3
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data  # certificates: keep, or Let's Encrypt rate-limits re-issuing
+      - caddy-config:/config
+    depends_on:
+      - web
+
+  web:
+    build:
+      context: apps/web
+      args:
+        API_URL: http://api:8000
+    image: tenderscout-web:prod
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    # No --reload; two processes so one slow request doesn't hold up the rest.
+    command: uvicorn apps.api.main:app --host 0.0.0.0 --port 8000 --workers 2
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-shot: apply database migrations before the app starts.
+  migrate:
+    <<: *app
+    restart: "no"
+    command: alembic upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: celery -A apps.worker.celery_app worker --loglevel=INFO --concurrency=2
+    depends_on:
+      <<: *app-deps
+      embedder:
+        condition: service_healthy
+
+  # Exactly one beat, or every scheduled job runs once per beat.
+  beat:
+    <<: *app
+    command: celery -A apps.worker.celery_app beat --loglevel=INFO --schedule /tmp/celerybeat-schedule
+
+  tender-mcp:
+    <<: *app
+    command: python -m mcp_servers.tender_mcp --transport streamable-http --host 0.0.0.0 --port 8101
+    environment:
+      <<: *app-env
+      MCP_ALLOWED_HOSTS: "tender-mcp:*"
+    depends_on:
+      <<: *app-deps
+      embedder:
+        condition: service_healthy
+
+  company-mcp:
+    <<: *app
+    command: python -m mcp_servers.company_mcp --transport streamable-http --host 0.0.0.0 --port 8102
+    environment:
+      <<: *app-env
+      MCP_ALLOWED_HOSTS: "company-mcp:*"
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?}
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "MC_CONFIG_DIR=/tmp/mc mc alias set h http://localhost:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD >/dev/null && MC_CONFIG_DIR=/tmp/mc mc ready h"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio-init:
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio:latest}
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      export MC_CONFIG_DIR=/tmp/mc &&
+      mc alias set local http://minio:9000 $${S3_ACCESS_KEY} $${S3_SECRET_KEY} &&
+      mc mb --ignore-existing local/$${S3_BUCKET}
+      "
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      S3_BUCKET: ${S3_BUCKET:?}
+
+  embedder:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
+    restart: unless-stopped
+    command: >
+      --model-id ${EMBEDDING_MODEL:-BAAI/bge-m3}
+      --max-client-batch-size 32
+      --max-batch-tokens 4096
+      --auto-truncate
+    volumes:
+      - hf-cache:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:80/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15m
+
+volumes:
+  pgdata:
+  miniodata:
+  hf-cache:
+  caddy-data:
+  caddy-config:

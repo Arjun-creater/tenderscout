@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import Company, PasswordReset, User, UserSession
@@ -80,6 +80,13 @@ async def _new_session(s: AsyncSession, user: User, remember: bool) -> NewSessio
     expires = now() + (LONG_SESSION if remember else SHORT_SESSION)
     s.add(UserSession(user_id=user.id, token_hash=hash_token(token), expires_at=expires))
     return NewSession(token, expires)
+
+
+async def signups_in_last_hour(s: AsyncSession) -> int:
+    return (
+        await s.scalar(select(func.count()).where(User.created_at >= now() - timedelta(hours=1)))
+        or 0
+    )
 
 
 async def signup(
@@ -184,11 +191,23 @@ async def logout(s: AsyncSession, token: str) -> None:
     await s.execute(delete(UserSession).where(UserSession.token_hash == hash_token(token)))
 
 
-async def start_reset(s: AsyncSession, email: str) -> tuple[User, str] | None:
-    """(user, one-time token) to email, or None for an unknown email.
-    The caller says "sent" either way."""
+async def start_reset(
+    s: AsyncSession, email: str, max_per_hour: int = 3
+) -> tuple[User, str] | None:
+    """(user, one-time token) to email, or None for an unknown email, or when
+    this account already got `max_per_hour` reset emails in the last hour (so
+    the form can't be used to flood someone's inbox). The caller says "sent"
+    either way, so neither case reveals anything."""
     user = await s.scalar(select(User).where(User.email == normalize_email(email)))
     if user is None:
+        return None
+    recent = await s.scalar(
+        select(func.count()).where(
+            PasswordReset.user_id == user.id,
+            PasswordReset.created_at >= now() - timedelta(hours=1),
+        )
+    )
+    if (recent or 0) >= max_per_hour:
         return None
     token = secrets.token_urlsafe(32)
     expires = now() + RESET_VALID

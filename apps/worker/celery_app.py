@@ -30,6 +30,12 @@ celery_app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     beat_schedule={
+        # Just after midnight IST, so yesterday's closed bids leave the
+        # Tenders page and matching first thing (ingestion/lifecycle.py).
+        "close-expired-tenders": {
+            "task": "close_expired_tenders",
+            "schedule": crontab(hour=0, minute=5),
+        },
         # GeM publishes through the day; one early-morning pass is enough for a
         # daily digest and keeps our load on the portal minimal.
         "fetch-gem-daily": {

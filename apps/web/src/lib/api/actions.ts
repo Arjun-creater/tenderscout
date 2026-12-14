@@ -33,7 +33,7 @@ export class NotATenderError extends ActionError {
 /** What a 409 means differs per call, so each call says it. */
 function explain(status: number, detail: unknown, conflict?: string): string {
   if (status === 409 && conflict) return conflict;
-  if (status === 503) return "The task queue isn't running, so the analysis can't start (make up).";
+  if (status === 503) return "TenderScout is busy right now, so this couldn't start. Please try again in a few minutes.";
   if (status === 413) return "That file is too large to upload.";
   if (status === 415) return typeof detail === "string" ? `Wrong file type: ${detail}.` : "That file type isn't accepted.";
   if (typeof detail === "string") return detail;
@@ -54,7 +54,7 @@ async function call<T>(
   try {
     result = await run();
   } catch {
-    throw new ActionError("Couldn't reach the TenderScout API. Is it running?");
+    throw new ActionError("Couldn't reach TenderScout. Check your internet connection and try again.");
   }
   if (result.data === undefined) {
     const detail = (result.error as { detail?: unknown } | undefined)?.detail;

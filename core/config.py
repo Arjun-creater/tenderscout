@@ -20,7 +20,9 @@ EMBEDDING_DIM = 1024
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    app_env: str = "dev"
+    # "production" turns off the API docs and makes the API refuse to start
+    # with dev-default secrets or localhost URLs (production_problems below).
+    app_env: Literal["dev", "test", "production"] = "dev"
     log_level: str = "INFO"
 
     database_url: str = "postgresql+asyncpg://tenderscout:change-me@localhost:5432/tenderscout"
@@ -42,12 +44,20 @@ class Settings(BaseSettings):
     max_upload_mb: int = 50
     # Uploaded PDFs (tenders and attachments) per company per rolling 24 hours.
     max_uploads_per_day: int = 20
+
+    # Abuse limits for a public site. Each analysis and question makes LLM
+    # calls on a shared quota, and reset emails go to someone's inbox, so each
+    # is capped (counted from the database: no extra store, survives restarts).
+    max_analyses_per_day: int = 10  # per company, rolling 24 hours
+    max_questions_per_day: int = 40  # per company, rolling 24 hours
+    max_reset_emails_per_hour: int = 3  # per account
+    max_signups_per_hour: int = 30  # whole site: slows scripted mass sign-ups
     ocr_languages: str = "eng+hin"
     chunk_target_tokens: int = 800
     chunk_overlap_tokens: int = 120
 
     # Fetchers: identify ourselves honestly and go slowly.
-    fetch_user_agent: str = "TenderScoutBot/0.1 (+https://github.com/your-org/tenderscout)"
+    fetch_user_agent: str = "TenderScoutBot/0.1 (+https://tenderscout.in/about)"
     fetch_min_interval_s: float = 2.0  # per host
     fetch_max_pages: int = 5  # listing pages per run, per portal
 
@@ -157,6 +167,36 @@ def checkpoint_db_url(settings: Settings) -> str:
 
 def llm_model(settings: Settings) -> str:
     return settings.llm_model or DEFAULT_MODELS[settings.llm_provider]
+
+
+# Dev defaults that must never reach a live site.
+_DEV_SECRETS = {"change-me", "change-me-minio", "minioadmin"}
+
+
+def production_problems(s: Settings) -> list[str]:
+    """What is still set up for a laptop, when APP_ENV=production. Empty = OK.
+
+    The API refuses to start on any of these (apps/api/main.py), so a missing
+    setting fails the deploy loudly instead of running with a known password
+    or sending password-reset links to localhost.
+    """
+    if s.app_env != "production":
+        return []
+    problems = []
+    db_password = make_url(s.database_url).password or ""
+    if db_password in _DEV_SECRETS or len(db_password) < 16:
+        problems.append("DATABASE_URL / POSTGRES_PASSWORD: use a random password of 16+ characters")
+    if s.s3_secret_key in _DEV_SECRETS or len(s.s3_secret_key) < 16:
+        problems.append("S3_SECRET_KEY: use a random secret of 16+ characters")
+    if s.s3_access_key in _DEV_SECRETS:
+        problems.append("S3_ACCESS_KEY: don't use the default")
+    if not s.app_base_url.startswith("https://") or "localhost" in s.app_base_url:
+        problems.append("APP_BASE_URL: the site's public https:// address (used in emailed links)")
+    if not s.smtp_host or s.smtp_host == "mailpit":
+        problems.append("SMTP_HOST: a real mail server (password resets and digests are emailed)")
+    if s.smtp_from.endswith(".local>") or s.smtp_from.endswith(".local"):
+        problems.append("SMTP_FROM: an address on your own domain")
+    return problems
 
 
 @lru_cache

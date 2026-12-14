@@ -68,6 +68,37 @@ Network → `all-bids-data` → Save response) over that file and run
 
 ## Design decisions
 
+### Going live (Phase 13)
+
+- **Production refuses dev settings.** With `APP_ENV=production` the API
+  will not start while a dev default is still set (`change-me` passwords,
+  `minioadmin`, a localhost or `http://` base URL, Mailpit), and it says
+  which one. A missing secret should fail the deploy, not run the live site
+  with a password that is in the repo.
+- **One compose file per environment.** `docker-compose.prod.yml` is
+  standalone, not an override: overrides *add* to lists like `ports` and
+  `volumes`, so a dev port or the source mount could survive into
+  production. Only Caddy (HTTPS, HSTS, a 60 MB body cap, unbuffered SSE) is
+  published. Migrations run as a one-shot service before the app starts.
+- **Abuse limits counted from the database.** Analyses (10) and questions
+  (40) per company per rolling day, reset emails (3) per account per hour,
+  sign-ups (30) per hour site-wide. Each counts the rows the action already
+  leaves (analyses, audit log, password resets, users), so there is no extra
+  store and the counts survive restarts. A throttled reset still answers
+  202, so the form never reveals whether an account exists.
+- **Users see plain errors.** A failed analysis used to show the raw
+  exception (`LLMRateLimitError: ...`). Now it says what happened and what
+  to do (rate limit: try in an hour; provider down: a few minutes; anything
+  else: try again, then write to support). The exception stays in the log.
+- **Tenders close.** A nightly job (00:05 IST) marks OPEN tenders past their
+  deadline CLOSED, and the Tenders search hides past deadlines at once, so a
+  bid that closed this afternoon isn't offered tonight. A closed tender
+  re-listed with a later deadline (a corrigendum extension) reopens.
+- **Security headers from Next.js:** clickjacking blocked (`frame-ancestors
+  'none'`, `X-Frame-Options`), `nosniff`, a strict referrer policy, no camera,
+  mic or location. A full script CSP needs per-request nonces for Next.js's
+  inline scripts, so it waits. The API docs are off in production.
+
 ### No attachments on shared tenders (Phase 12d)
 
 - **Why:** "Attach PDF" let anyone add a file to a fetched GeM tender. That
