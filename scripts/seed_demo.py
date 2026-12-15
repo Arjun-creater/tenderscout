@@ -233,6 +233,11 @@ async def _main() -> None:
 
     listings = await seed_listings(deps.sessions)
     print(f"Matching demo: {len(listings)} listings (make match to run matching).")
+    # A tender PDF for each, so every tender on the demo can be analysed.
+    from scripts.demo_listing_pdfs import attach_listing_pdfs
+
+    added = await attach_listing_pdfs(deps.sessions, get_object_store(), get_embedder(), ocr)
+    print(f"Sample listings: {added} tender PDFs added.")
     print("\nDemo data ready. Use these ids in the MCP Inspector / Claude Desktop:")
     for name, value in ids.items():
         print(f"  {name:<22} {value}")

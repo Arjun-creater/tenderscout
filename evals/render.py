@@ -101,9 +101,15 @@ def _header_footer(page: pymupdf.Page, header: str, n: int, total: int) -> None:
 
 def render_document(tender: TenderLabel, doc: TenderDocument) -> bytes:
     header = f"{tender.id} | {tender.organization} | {tender.title}"[:110]
+    return render_pages(header, doc.pages, seed=f"{tender.id}/{doc.kind}")
+
+
+def render_pages(header: str, pages: list[Page], seed: str = "") -> bytes:
+    """A tender-looking PDF: these pages under a running header and page numbers.
+    Also used for the live demo's sample tenders (scripts/demo_listing_pdfs.py)."""
     out = pymupdf.open()
-    total = len(doc.pages)
-    for n, spec in enumerate(doc.pages, start=1):
+    total = len(pages)
+    for n, spec in enumerate(pages, start=1):
         if spec.scanned:
             # A scan: draw the page on a scratch document, keep only its bitmap.
             scratch = pymupdf.open()
@@ -112,7 +118,7 @@ def render_document(tender: TenderLabel, doc: TenderDocument) -> bytes:
             _blocks(sp, spec, size=12)  # a little larger, as scans usually are legible print
             png = sp.get_pixmap(dpi=150 if spec.noisy else 200).tobytes("png")
             if spec.noisy:
-                png = _degrade(png, seed=f"{tender.id}/{doc.kind}/{n}")
+                png = _degrade(png, seed=f"{seed}/{n}")
             page = out.new_page(width=A4.width, height=A4.height)
             page.insert_image(page.rect, stream=png)
         else:

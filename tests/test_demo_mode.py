@@ -216,7 +216,8 @@ async def test_cleanup_removes_what_visitors_left_a_day_ago(
     assert old_visitor not in analyses and on_old_upload not in analyses
     assert {recent_visitor, example, example_on_upload} <= analyses
     assert old_upload not in tenders
-    assert {kept_upload, fresh_upload, desktops} <= tenders  # pinned example's upload, fresh, public
+    # Kept: the upload a pinned example is about, a fresh upload, a public tender.
+    assert {kept_upload, fresh_upload, desktops} <= tenders
     assert old_key not in store.objects and kept_key in store.objects
     assert set(out.threads) == {f"thread-{old_visitor}", f"thread-{on_old_upload}"}
     assert (out.tenders, out.analyses) == (1, 1)
