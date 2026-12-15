@@ -8,11 +8,13 @@ from decimal import Decimal
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.match_runner import MatchSettings, run_matching
 from apps.api.main import create_app
+from core.config import get_settings
 from core.embeddings import FakeEmbedder
 from core.storage import InMemoryObjectStore, get_object_store
 from core.tasks import FakeTaskQueue, get_task_queue
@@ -58,7 +60,25 @@ def company_url(demo: dict[str, uuid.UUID], path: str = "") -> str:
 # --- profile ---------------------------------------------------------------------------
 
 
-async def test_profile(api: AsyncClient, demo: dict[str, uuid.UUID]) -> None:
+@pytest.fixture
+def digest_channels(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The site can send digests: a mail server and a Telegram bot are configured."""
+    monkeypatch.setattr(get_settings(), "smtp_host", "smtp.test")
+    monkeypatch.setattr(get_settings(), "telegram_bot_token", SecretStr("123:test"))
+
+
+async def test_no_digest_offered_where_the_site_cant_send_one(
+    api: AsyncClient, demo: dict[str, uuid.UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "smtp_host", None)
+    monkeypatch.setattr(get_settings(), "telegram_bot_token", None)
+    p = (await api.get(company_url(demo))).json()
+    # The demo company has a digest email, but nothing could deliver to it.
+    assert p["notify_email"]
+    assert p["digest"] == {"channels": [], "available": [], "time": "13:15 IST"}
+
+
+async def test_profile(api: AsyncClient, demo: dict[str, uuid.UUID], digest_channels: None) -> None:
     listed = (await api.get("/companies")).json()
     assert [c["name"] for c in listed] == ["Sharma Electricals Pvt Ltd"]
 
@@ -67,7 +87,11 @@ async def test_profile(api: AsyncClient, demo: dict[str, uuid.UUID]) -> None:
     assert Decimal(p["average_turnover_last_3_fy"]) == Decimal("5300000.00")
     # No range set: matching caps at 5x average turnover.
     assert Decimal(p["effective_max_tender_value"]) == Decimal("26500000.00")
-    assert p["digest"] == {"channels": ["email"], "time": "13:15 IST"}
+    assert p["digest"] == {
+        "channels": ["email"],
+        "available": ["telegram", "email"],
+        "time": "13:15 IST",
+    }
     assert p["contact_name"] == "Rakesh Sharma" and p["founded_year"] == 2011
     # The demo profile is complete (its expired ISO certificate isn't flagged yet).
     assert p["completeness"] == {"percent": 100, "missing": [], "missing_documents": 0}
@@ -77,7 +101,9 @@ async def test_profile(api: AsyncClient, demo: dict[str, uuid.UUID]) -> None:
     assert (await api.get(f"/companies/{uuid.uuid4()}")).status_code == 404
 
 
-async def test_edit_preferences(api: AsyncClient, demo: dict[str, uuid.UUID]) -> None:
+async def test_edit_preferences(
+    api: AsyncClient, demo: dict[str, uuid.UUID], digest_channels: None
+) -> None:
     r = await api.patch(
         company_url(demo),
         json={

@@ -176,10 +176,6 @@ export function SignupForm() {
           {PASSWORD_RULE}
         </p>
       </div>
-      <label className="flex items-center gap-3 text-muted">
-        <input type="checkbox" name="telegram" className="size-5 rounded border-line accent-accent" />
-        Send my daily tender digest on Telegram too (optional)
-      </label>
       <FormError message={state.error} />
       <button type="submit" disabled={pending} className={submitClass}>
         {pending ? "Creating your account…" : "Create account"}

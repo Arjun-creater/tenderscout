@@ -74,7 +74,9 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
         ...values,
         mobile: values.mobile || null,
         password,
-        wants_telegram_digest: form.get("telegram") === "on",
+        // Not asked at sign-up any more: a digest is offered only where the
+        // site can send one (Profile). The API still takes the field.
+        wants_telegram_digest: false,
       },
     });
   } catch {

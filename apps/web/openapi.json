@@ -1249,7 +1249,20 @@
       },
       "DigestSettings": {
         "properties": {
+          "available": {
+            "description": "Channels this site can send on at all (a Telegram bot token, an SMTP server). Empty: there is no digest here, so the app doesn't offer one.",
+            "items": {
+              "enum": [
+                "telegram",
+                "email"
+              ],
+              "type": "string"
+            },
+            "title": "Available",
+            "type": "array"
+          },
           "channels": {
+            "description": "Where this company's digest goes: channels the site can send on and the company has an address for.",
             "items": {
               "enum": [
                 "telegram",
@@ -1268,6 +1281,7 @@
         },
         "required": [
           "channels",
+          "available",
           "time"
         ],
         "title": "DigestSettings",

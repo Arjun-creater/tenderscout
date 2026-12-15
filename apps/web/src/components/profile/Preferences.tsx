@@ -56,12 +56,15 @@ function View({ c }: { c: CompanyView }) {
           </span>
         )}
       </Row>
-      <Row label="Daily digest">
-        {channels ? `${c.digest.time}, by ${channels}` : "Off: add an email above"}
-        <span className="block text-sm text-muted">
-          Tenders scoring {c.matching.min_score}% or more, closing in {c.matching.min_days_to_deadline}+ days.
-        </span>
-      </Row>
+      {/* Only where the site can send one (a mail server or a Telegram bot). */}
+      {c.digest.available.length > 0 && (
+        <Row label="Daily digest">
+          {channels ? `${c.digest.time}, by ${channels}` : "Off: add an email above"}
+          <span className="block text-sm text-muted">
+            Tenders scoring {c.matching.min_score}% or more, closing in {c.matching.min_days_to_deadline}+ days.
+          </span>
+        </Row>
+      )}
     </dl>
   );
 }

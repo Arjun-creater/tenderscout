@@ -49,7 +49,7 @@ function company(over: Partial<CompanyView> = {}): CompanyView {
     effective_max_tender_value: "26500000.00",
     notify_email: "owner@example.com",
     telegram_chat_id: null,
-    digest: { channels: ["email"], time: "13:15 IST" },
+    digest: { channels: ["email"], available: ["email"], time: "13:15 IST" },
     matching: { max_value_multiple: 5, min_days_to_deadline: 3, min_score: 60 },
     completeness: { percent: 100, missing: [], missing_documents: 0 },
     ...over,
@@ -77,6 +77,15 @@ const type = (name: string | RegExp, value: string) => fireEvent.change(field(na
 const form = () => within(document.getElementById("document-form")!);
 
 describe("BusinessDetails", () => {
+  it("asks for a digest email only where the site can send email", () => {
+    const noDigest = company({ digest: { channels: [], available: [], time: "13:15 IST" } });
+    const { unmount } = render(<BusinessDetails c={company()} />);
+    expect(screen.getByText(/Digest email/)).toBeTruthy();
+    unmount();
+    render(<BusinessDetails c={noDigest} />);
+    expect(screen.queryByText(/Digest email/)).toBeNull();
+  });
+
   it("masks identity numbers and shows turnover in lakh", () => {
     render(<BusinessDetails c={company()} />);
     expect(screen.queryByText("27ABCDE1234F1Z5")).toBeNull();
@@ -150,6 +159,15 @@ describe("BusinessDetails", () => {
 });
 
 describe("Preferences", () => {
+  it("shows the daily digest only where the site can send one", () => {
+    const { unmount } = render(<Preferences c={company()} />);
+    expect(screen.getByText("Daily digest")).toBeTruthy();
+    expect(screen.getByText("13:15 IST, by email")).toBeTruthy();
+    unmount();
+    render(<Preferences c={company({ digest: { channels: [], available: [], time: "13:15 IST" } })} />);
+    expect(screen.queryByText("Daily digest")).toBeNull();
+  });
+
   it("sends only the fields that changed, then refreshes the page", async () => {
     render(<Preferences c={company()} />);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));

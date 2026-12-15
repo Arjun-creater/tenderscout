@@ -997,7 +997,15 @@ export interface components {
         };
         /** DigestSettings */
         DigestSettings: {
-            /** Channels */
+            /**
+             * Available
+             * @description Channels this site can send on at all (a Telegram bot token, an SMTP server). Empty: there is no digest here, so the app doesn't offer one.
+             */
+            available: ("telegram" | "email")[];
+            /**
+             * Channels
+             * @description Where this company's digest goes: channels the site can send on and the company has an address for.
+             */
             channels: ("telegram" | "email")[];
             /**
              * Time

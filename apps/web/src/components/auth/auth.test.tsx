@@ -55,7 +55,7 @@ describe("SignupForm", () => {
       expect(screen.getByLabelText(label)).toBeTruthy();
     }
     expect(screen.queryByText(/Terms of use|Privacy policy/)).toBeNull();
-    expect(screen.getByText(/Telegram too \(optional\)/)).toBeTruthy();
+    expect(screen.queryByText(/Telegram/)).toBeNull(); // no digest promise at sign-up
   });
 
   it("flags a weak password as it's typed", () => {

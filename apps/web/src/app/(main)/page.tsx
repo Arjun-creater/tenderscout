@@ -107,7 +107,7 @@ async function Matches({ companyId, searchParams }: { companyId: string; searchP
         subtitle={
           <>
             Open tenders the matching agent scored against your company profile each day,
-            best fit first. 60% and above is a good fit (these go in your daily digest).
+            best fit first. 60% and above is a good fit.
             Eligibility is checked only when you analyse a tender. To see every tender, use the{" "}
             <Link href="/tenders" className="underline">
               Tenders page

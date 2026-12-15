@@ -25,7 +25,7 @@ export function SignupSteps({ current = 1 }: { current?: number }) {
   const steps = [
     ["Create your account", "You're here"],
     ["Add your company profile", "Turnover, services, states and certificates"],
-    ["Get your first matches", "On your dashboard and in your daily digest"],
+    ["Get your first matches", "Scored against your profile, on your dashboard"],
   ];
   return (
     <ol className="space-y-6">

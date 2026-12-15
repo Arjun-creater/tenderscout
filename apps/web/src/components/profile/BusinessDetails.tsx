@@ -90,7 +90,11 @@ export function BusinessDetails({ c }: { c: CompanyView }) {
       <div className="border-t border-line px-7 py-5">
         <p className="text-muted">
           Contact: <span className="text-ink">{c.contact_name ?? "not set"}</span>
-          {" · "}Digest email: <span className="text-ink">{c.notify_email ?? "not set"}</span>
+          {c.digest.available.includes("email") && (
+            <>
+              {" · "}Digest email: <span className="text-ink">{c.notify_email ?? "not set"}</span>
+            </>
+          )}
         </p>
       </div>
     </Card>
@@ -203,14 +207,16 @@ function BusinessDetailsForm({ c, onDone }: { c: CompanyView; onDone: () => void
             maxLength={255}
           />
         </Field>
-        <Field label="Digest email" hint="The daily matches go here.">
-          <input
-            className={inputClass}
-            type="email"
-            value={form.notify_email}
-            onChange={(e) => set("notify_email", e.target.value)}
-          />
-        </Field>
+        {c.digest.available.includes("email") && (
+          <Field label="Digest email" hint="The daily matches go here.">
+            <input
+              className={inputClass}
+              type="email"
+              value={form.notify_email}
+              onChange={(e) => set("notify_email", e.target.value)}
+            />
+          </Field>
+        )}
       </div>
 
       <fieldset>

@@ -43,7 +43,7 @@ const STEPS: Array<{ title: string; text: ReactNode }> = [
     text: (
       <>
         Every day TenderScout checks new tenders and shows the ones that fit your business on your
-        dashboard, with a match score. You also get a short digest by email or Telegram. Found a tender
+        dashboard, with a match score. Found a tender
         somewhere else? Use <strong>Upload tender PDF</strong>. <InlineLink href="/">Open your dashboard</InlineLink>
       </>
     ),

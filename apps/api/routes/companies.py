@@ -75,6 +75,7 @@ from db.models.enums import (
     TenderStatus,
 )
 from db.session import get_sessions
+from notifications.digest import smtp_config
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 IST = ZoneInfo("Asia/Kolkata")
@@ -122,7 +123,14 @@ class Completeness(BaseModel):
 
 
 class DigestSettings(BaseModel):
-    channels: list[Literal["telegram", "email"]]
+    channels: list[Literal["telegram", "email"]] = Field(
+        description="Where this company's digest goes: channels the site can send on and "
+        "the company has an address for."
+    )
+    available: list[Literal["telegram", "email"]] = Field(
+        description="Channels this site can send on at all (a Telegram bot token, an SMTP "
+        "server). Empty: there is no digest here, so the app doesn't offer one.",
+    )
     time: str = Field(description="When the daily digest goes out (one schedule for everyone).")
 
 
@@ -441,10 +449,17 @@ async def _completeness(s: AsyncSession, company: Company, years: int) -> Comple
 async def _view(s: AsyncSession, company: Company) -> CompanyView:
     settings = get_settings()
     years, avg = _turnover(company)
+    # Only channels that can really deliver: a site run without a Telegram bot
+    # or a mail server mustn't promise a digest that never arrives.
+    available: list[Literal["telegram", "email"]] = []
+    if settings.telegram_bot_token:
+        available.append("telegram")
+    if smtp_config(settings) is not None:
+        available.append("email")
     channels: list[Literal["telegram", "email"]] = []
-    if company.telegram_chat_id:
+    if "telegram" in available and company.telegram_chat_id:
         channels.append("telegram")
-    if company.notify_email:
+    if "email" in available and company.notify_email:
         channels.append("email")
     return CompanyView(
         id=company.id,
@@ -468,7 +483,7 @@ async def _view(s: AsyncSession, company: Company) -> CompanyView:
         or (avg * settings.match_max_value_multiple if avg else None),
         notify_email=company.notify_email,
         telegram_chat_id=company.telegram_chat_id,
-        digest=DigestSettings(channels=channels, time="13:15 IST"),
+        digest=DigestSettings(channels=channels, available=available, time="13:15 IST"),
         matching=MatchingDefaults(
             min_score=settings.digest_min_score,
             min_days_to_deadline=settings.match_min_days_to_deadline,
