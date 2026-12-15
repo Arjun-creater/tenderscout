@@ -36,23 +36,25 @@ celery_app.conf.update(
             "task": "close_expired_tenders",
             "schedule": crontab(hour=0, minute=5),
         },
-        # GeM publishes through the day; one early-morning pass is enough for a
-        # daily digest and keeps our load on the portal minimal.
+        # GeM publishes through the day; one pass a day is enough for a daily
+        # digest and keeps our load on the portal minimal. Late morning, not
+        # early: the live demo runs on a computer that is on during the day.
         "fetch-gem-daily": {
             "task": "fetch_tenders",
-            "schedule": crontab(hour=6, minute=30),
+            "schedule": crontab(hour=11, minute=45),
             "args": ["gem"],
         },
-        # After the fetch, so the day's new tenders are matched the same morning.
+        # An hour after the fetch (15 pages x 2 orders, politely paced), so the
+        # day's new tenders are matched the same day.
         "match-all-daily": {
             "task": "match_all_companies",
-            "schedule": crontab(hour=7, minute=30),
+            "schedule": crontab(hour=12, minute=45),
         },
         # Separate from matching: a failed send is retried without re-running
         # paid LLM calls (notifications/digest.py).
         "send-digests-daily": {
             "task": "send_digests",
-            "schedule": crontab(hour=8, minute=0),
+            "schedule": crontab(hour=13, minute=15),
         },
     },
 )

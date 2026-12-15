@@ -25,7 +25,7 @@ export default function TendersPage({ searchParams }: PageProps<"/tenders">) {
       <div className="space-y-2">
         <h1 className="text-5xl font-bold">Tenders</h1>
         <p className="max-w-3xl text-muted">
-          Every open tender TenderScout has, not filtered by your profile: those fetched each morning
+          Every open tender TenderScout has, not filtered by your profile: those fetched each day
           from GeM&apos;s public listing, plus PDFs your company uploaded (only your company sees
           those). The dashboard shows only the ones matched to you.
         </p>

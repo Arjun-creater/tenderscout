@@ -1,6 +1,6 @@
 # Matching graph and daily digest (Phase 6)
 
-Every morning, each company gets a short list of new tenders worth a look.
+Every day, each company gets a short list of new tenders worth a look.
 That list is built in three stages, cheapest first, so that the expensive LLM
 sees at most 20 tenders per company per day:
 
@@ -11,7 +11,7 @@ all open tenders
                                      not already scored for this company
   → embedding match    (free-ish)   profile text vs listing + best passage (bge-m3)
   → LLM rerank         (paid)       top 20 only, ONE batched call, score 0–100
-  → matches table      → 08:00 digest (Telegram + email) of scores ≥ 60
+  → matches table      → 13:15 digest (Telegram + email) of scores ≥ 60
 ```
 
 ```
@@ -32,9 +32,9 @@ in the run's funnel counts, tokens and cost.
 
 | Time (IST) | Beat entry | Task |
 |---|---|---|
-| 06:30 | `fetch-gem-daily` | fetch new listings |
-| 07:30 | `match-all-daily` | embed new listings, then queue one `run_matching` per company |
-| 08:00 | `send-digests-daily` | send each company its pending matches |
+| 11:45 | `fetch-gem-daily` | fetch new listings |
+| 12:45 | `match-all-daily` | embed new listings, then queue one `run_matching` per company |
+| 13:15 | `send-digests-daily` | send each company its pending matches |
 
 ## Design decisions
 
@@ -75,8 +75,8 @@ in the run's funnel counts, tokens and cost.
 - **No checkpointer.** The matching graph is a straight line and a run is
   idempotent: matches are upserted on (company, tender). A failed run is
   simply run again. Compare the bid graph, which must wait days for a person.
-- **The digest is a separate task, not a graph node.** Matching runs at 07:30
-  and sending at 08:00. A slow LLM can't delay or duplicate notifications,
+- **The digest is a separate task, not a graph node.** Matching runs at 12:45
+  and sending at 13:15. A slow LLM can't delay or duplicate notifications,
   and a failed send is retried without rerunning the LLM. Pending matches are
   locked with `FOR UPDATE SKIP LOCKED`. They are marked `notified_at` only if
   at least one channel delivered them. Each send is logged to `audit_log` as

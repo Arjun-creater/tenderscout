@@ -468,7 +468,7 @@ async def _view(s: AsyncSession, company: Company) -> CompanyView:
         or (avg * settings.match_max_value_multiple if avg else None),
         notify_email=company.notify_email,
         telegram_chat_id=company.telegram_chat_id,
-        digest=DigestSettings(channels=channels, time="08:00 IST"),
+        digest=DigestSettings(channels=channels, time="13:15 IST"),
         matching=MatchingDefaults(
             min_score=settings.digest_min_score,
             min_days_to_deadline=settings.match_min_days_to_deadline,

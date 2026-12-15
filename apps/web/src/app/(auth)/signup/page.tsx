@@ -7,7 +7,7 @@ export const metadata = { title: "Create your account" };
 export default function SignupPage() {
   return (
     <AuthShell
-      headline="Set up once. Get matched tenders every morning."
+      headline="Set up once. Get matched tenders every day."
       aside={<SignupSteps current={1} />}
       footnote="Your documents are only used to check tenders for your company."
     >

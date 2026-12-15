@@ -42,7 +42,7 @@ const STEPS: Array<{ title: string; text: ReactNode }> = [
     title: "Get your daily matches",
     text: (
       <>
-        Every morning TenderScout checks new tenders and shows the ones that fit your business on your
+        Every day TenderScout checks new tenders and shows the ones that fit your business on your
         dashboard, with a match score. You also get a short digest by email or Telegram. Found a tender
         somewhere else? Use <strong>Upload tender PDF</strong>. <InlineLink href="/">Open your dashboard</InlineLink>
       </>
@@ -123,7 +123,7 @@ const FAQ: Array<{ q: string; a: ReactNode }> = [
   },
   {
     q: "Why don't I see any matches?",
-    a: "Check that your profile lists your services and states, and that your tender value range isn't too narrow. New matches arrive every morning.",
+    a: "Check that your profile lists your services and states, and that your tender value range isn't too narrow. New matches arrive every day.",
   },
   {
     q: "Why does a tender say Attach PDF?",

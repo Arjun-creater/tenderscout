@@ -30,7 +30,7 @@ every step against the page it came from.
 ## What it does
 
 1. **Finds tenders.** A daily fetch reads GeM's public listing; tenders can also be added
-   by PDF upload (private to your company), the main route for portals behind a CAPTCHA. Each morning
+   by PDF upload (private to your company), the main route for portals behind a CAPTCHA. Each day
    every company gets its best new matches by Telegram and email.
 2. **Reads the tender.** It extracts every eligibility requirement as typed data
    (amounts, years, certificate types) with the page and exact quote it

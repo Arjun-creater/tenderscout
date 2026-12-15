@@ -394,8 +394,8 @@ Full notes, with measured numbers, are in [docs/matching.md](matching.md). In sh
 - **The similarity floor is only a junk filter.** bge-m3 gave unrelated
   tenders 0.45–0.50 and relevant ones 0.48–0.61. The ranges overlap, so the
   LLM, not a threshold, decides relevance.
-- **The digest is a separate task.** Matching runs at 07:30 and sending at
-  08:00. A failed send is retried without paying for the LLM again, and
+- **The digest is a separate task.** Matching runs at 12:45 and sending at
+  13:15. A failed send is retried without paying for the LLM again, and
   `notified_at` is set only after a channel delivers.
 
 ### Contradictions and overclaiming drafts (Phase 5.1)

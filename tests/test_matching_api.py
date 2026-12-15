@@ -26,8 +26,9 @@ from tests.match_fakes import match_llm
 def test_beat_runs_fetch_then_matching_then_digest() -> None:
     sched = celery_app.conf.beat_schedule
     jobs = {v["task"]: v["schedule"] for v in sched.values()}
-    assert jobs["match_all_companies"] == crontab(hour=7, minute=30)
-    assert jobs["send_digests"] == crontab(hour=8, minute=0)
+    assert jobs["fetch_tenders"] == crontab(hour=11, minute=45)
+    assert jobs["match_all_companies"] == crontab(hour=12, minute=45)
+    assert jobs["send_digests"] == crontab(hour=13, minute=15)
     assert str(celery_app.conf.timezone) == "Asia/Kolkata"
     celery_app.loader.import_default_modules()  # what the worker does at start-up
     assert {"run_matching", "match_all_companies", "send_digests"} <= set(celery_app.tasks)

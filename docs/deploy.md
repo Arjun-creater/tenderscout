@@ -237,6 +237,6 @@ Test a restore once before you need it.
 | Time | Job |
 | --- | --- |
 | 00:05 | Close tenders whose bid deadline has passed |
-| 06:30 | Fetch new tenders from GeM's public listing |
-| 07:30 | Match tenders to every company |
-| 08:00 | Send the daily digest |
+| 11:45 | Fetch new tenders from GeM's public listing |
+| 12:45 | Match tenders to every company |
+| 13:15 | Send the daily digest |

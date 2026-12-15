@@ -1,7 +1,7 @@
 """Daily matching and digest tasks (scheduled by beat, see celery_app.py).
 
-    07:30 IST  match_all_companies -> one run_matching task per company
-    08:00 IST  send_digests
+    12:45 IST  match_all_companies -> one run_matching task per company
+    13:15 IST  send_digests
 
 Fan-out per company: one company's failure (or slow LLM call) doesn't hold
 up the others, and the worker pool runs them in parallel. No automatic

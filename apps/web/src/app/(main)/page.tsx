@@ -106,7 +106,7 @@ async function Matches({ companyId, searchParams }: { companyId: string; searchP
         title="Matched tenders"
         subtitle={
           <>
-            Open tenders the matching agent scored against your company profile each morning,
+            Open tenders the matching agent scored against your company profile each day,
             best fit first. 60% and above is a good fit (these go in your daily digest).
             Eligibility is checked only when you analyse a tender. To see every tender, use the{" "}
             <Link href="/tenders" className="underline">
@@ -132,7 +132,7 @@ async function Matches({ companyId, searchParams }: { companyId: string; searchP
         now={now}
         empty={
           open.length === 0
-            ? "No open matches yet. The matching agent runs every morning; run `make match` to run it now."
+            ? "No open matches yet. The matching agent runs every day; run `make match` to run it now."
             : "No matched tenders fit this filter."
         }
       />

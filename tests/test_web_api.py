@@ -67,7 +67,7 @@ async def test_profile(api: AsyncClient, demo: dict[str, uuid.UUID]) -> None:
     assert Decimal(p["average_turnover_last_3_fy"]) == Decimal("5300000.00")
     # No range set: matching caps at 5x average turnover.
     assert Decimal(p["effective_max_tender_value"]) == Decimal("26500000.00")
-    assert p["digest"] == {"channels": ["email"], "time": "08:00 IST"}
+    assert p["digest"] == {"channels": ["email"], "time": "13:15 IST"}
     assert p["contact_name"] == "Rakesh Sharma" and p["founded_year"] == 2011
     # The demo profile is complete (its expired ISO certificate isn't flagged yet).
     assert p["completeness"] == {"percent": 100, "missing": [], "missing_documents": 0}

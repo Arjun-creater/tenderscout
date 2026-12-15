@@ -49,7 +49,7 @@ function company(over: Partial<CompanyView> = {}): CompanyView {
     effective_max_tender_value: "26500000.00",
     notify_email: "owner@example.com",
     telegram_chat_id: null,
-    digest: { channels: ["email"], time: "08:00 IST" },
+    digest: { channels: ["email"], time: "13:15 IST" },
     matching: { max_value_multiple: 5, min_days_to_deadline: 3, min_score: 60 },
     completeness: { percent: 100, missing: [], missing_documents: 0 },
     ...over,

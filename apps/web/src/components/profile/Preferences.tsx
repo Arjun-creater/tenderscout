@@ -17,7 +17,7 @@ export function Preferences({ c }: { c: CompanyView }) {
     <Card>
       <CardHeader
         title="What to look for"
-        subtitle="The matching agent uses these every morning."
+        subtitle="The matching agent uses these every day."
         action={
           !editing && (
             <Button variant="ghost" onClick={() => setEditing(true)}>
