@@ -1,0 +1,33 @@
+# Tunnel mode (docker-compose.tunnel.yml): Cloudflare Tunnel brings visitors
+# in, and Cloudflare's edge already holds the HTTPS certificate. So Caddy here
+# serves plain HTTP inside the Docker network only (no published port, no
+# Let's Encrypt), and cloudflared forwards https://{$DOMAIN} to http://caddy:80.
+# Kept as Caddy, not cloudflared -> web directly, so the upload limit, SSE
+# flushing and headers stay the same as in the normal deploy (deploy/Caddyfile).
+{
+	auto_https off
+}
+
+:80 {
+	encode zstd gzip
+
+	request_body {
+		max_size 60MB
+	}
+
+	# www.tenderscout.in -> tenderscout.in (both routed to this tunnel)
+	@www host www.{$DOMAIN}
+	redir @www https://{$DOMAIN}{uri} permanent
+
+	header {
+		# The browser only ever sees this site over Cloudflare's HTTPS.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy web:3000 {
+		# Analysis progress is a Server-Sent Events stream: pass each event on
+		# at once. (Named tunnels carry SSE; trycloudflare quick tunnels don't.)
+		flush_interval -1
+	}
+}

@@ -15,7 +15,8 @@ x-app: &app
   # APP_IMAGE to pull a prebuilt one (make images-push) instead of building.
   image: ${APP_IMAGE:-tenderscout-app:prod}
   restart: unless-stopped
-  env_file: .env
+  # .env on a server; the live site on this computer uses .env.live (make live-up).
+  env_file: ${ENV_FILE:-.env}
   environment: &app-env
     APP_ENV: production
     # ${VAR:?} stops `docker compose` with a message when a secret is unset.

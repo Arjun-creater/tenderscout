@@ -1,0 +1,32 @@
+# Tunnel mode: host the production stack on any computer (even a laptop on
+# home Wi-Fi, behind NAT) and serve it at https://$DOMAIN through Cloudflare
+# Tunnel. Layered on top of the production file:
+#
+#   make live-up        (= docker compose -p tenderscout-live --env-file .env.live
+#                          -f docker-compose.prod.yml -f docker-compose.tunnel.yml up -d)
+#
+# cloudflared opens an *outbound* connection to Cloudflare; visitors' requests
+# come back down it. Nothing on this computer is published: no open ports, no
+# router setup, and only Caddy is reachable through the tunnel (the database,
+# MinIO, API and MCP servers stay inside the Docker network).
+# Setup: docs/deploy.md, "On your own computer with Cloudflare Tunnel".
+
+services:
+  caddy:
+    # No ports on the host: only cloudflared, on the Docker network, talks to it.
+    ports: !reset []
+    volumes:
+      - ./deploy/Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    restart: unless-stopped
+    # The token says which tunnel to run; the hostname -> http://caddy:80 route
+    # lives in the Cloudflare dashboard. cloudflared reads TUNNEL_TOKEN itself,
+    # so it never appears on the command line (or in `docker ps`).
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env.live (Cloudflare dashboard, Tunnels)}
+    mem_limit: 128m
+    depends_on:
+      - caddy

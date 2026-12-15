@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check images images-check images-push footprint
+.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check images images-check images-push footprint live-env live-up live-down live-ps live-logs live-seed live-user
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -167,6 +167,33 @@ images: docker-check  ## Build the server images: make images [IMAGE_PLATFORM=li
 	@git diff --quiet HEAD -- . ':!evals/results' || { echo "Commit first: the image tag is the commit ($(TAG))."; exit 1; }
 	docker build --platform $(IMAGE_PLATFORM) --build-arg INSTALL_DEV=false -t $(IMAGE_REPO):app-$(TAG) -t $(IMAGE_REPO):app-latest .
 	docker build --platform $(IMAGE_PLATFORM) --build-arg API_URL=http://api:8000 -t $(IMAGE_REPO):web-$(TAG) -t $(IMAGE_REPO):web-latest apps/web
+
+# --- live site on this computer (Cloudflare Tunnel) ----------------------------------
+# The production stack under its own project name and settings file, so it runs
+# next to the dev stack (`make up`) without sharing containers, volumes or .env.
+LIVE = ENV_FILE=.env.live docker compose -p tenderscout-live --env-file .env.live -f docker-compose.prod.yml -f docker-compose.tunnel.yml
+
+live-env:  ## Create .env.live for the live site: make live-env domain=tenderscout.in
+	@sh scripts/live_env.sh $(or $(domain),tenderscout.in)
+
+live-up: docker-check  ## Build and start the live site behind Cloudflare Tunnel
+	@test -f .env.live || { echo "No .env.live yet: make live-env first (docs/deploy.md)."; exit 1; }
+	$(LIVE) up -d --build
+
+live-down: docker-check  ## Stop the live site (data kept)
+	$(LIVE) down
+
+live-ps: docker-check  ## Live site: service status
+	$(LIVE) ps
+
+live-logs: docker-check  ## Live site: tail api, worker and tunnel logs
+	$(LIVE) logs -f api worker cloudflared
+
+live-seed: docker-check  ## Live site: demo company + 3 tenders
+	$(LIVE) exec worker python -m scripts.seed_demo
+
+live-user: docker-check  ## Live site: a login: make live-user email=you@firm.in [name=...] [company=<uuid>]
+	$(LIVE) exec api python -m scripts.create_user --email "$(email)" $(if $(name),--name "$(name)",) $(if $(company),--company $(company),)
 
 footprint: docker-check  ## RAM per container + image and volume sizes: make footprint [project=tenderscout]
 	@sh scripts/footprint.sh $(or $(project),tenderscout)

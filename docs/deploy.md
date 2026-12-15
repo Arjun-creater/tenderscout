@@ -61,6 +61,74 @@ Two Oracle-specific steps, or the site won't load:
   that stay under 20% CPU, network and memory for 7 days. Upgrading to
   Pay As You Go stops that; usage inside the free limits stays free.
 
+## On your own computer with Cloudflare Tunnel
+
+No server at all: the production stack runs on your own computer (a laptop on
+home Wi-Fi is fine) and the site is served at `https://tenderscout.in`
+through [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/)
+(free). `cloudflared` opens an outbound connection to Cloudflare and visitors'
+requests come back down it, so no port is opened and the router isn't touched,
+and it works where inbound connections are impossible (CGNAT, mobile data).
+Cloudflare's edge holds the HTTPS certificate; Caddy serves plain HTTP inside
+Docker (`deploy/Caddyfile.tunnel`), and only Caddy is reachable through the
+tunnel.
+
+It runs as its own Compose project (`tenderscout-live`) with its own settings
+file (`.env.live`), next to the dev stack and sharing nothing with it. By
+default it uses Cloudflare for embeddings, so it needs about 1 GB of Docker
+memory on top of the dev stack.
+
+The trade-off: the site is up only while the computer is on, awake, online
+and running Docker. Fine for a demo; not for real customers.
+
+**Steps**
+
+1. The domain's nameservers must be Cloudflare's (Cloudflare dashboard >
+   the domain > DNS shows it as Active). A tunnel can only serve a domain
+   whose DNS Cloudflare runs.
+2. Create the tunnel: Cloudflare dashboard > Zero Trust > Networks > Tunnels
+   > Create a tunnel > Cloudflared. Name it `tenderscout-live`. On the
+   install page, choose Docker and copy only the long token after
+   `--token` (you don't need to run that command).
+3. Still in the tunnel: Public hostnames (Routes) > Add: hostname
+   `tenderscout.in`, service type `HTTP`, URL `caddy:80`. Add a second one
+   for `www.tenderscout.in`, same service. Cloudflare creates the DNS records.
+4. A Workers AI token for embeddings: My Profile > API Tokens > Create Token >
+   Custom: permission Account > Workers AI > Read. The account ID is on the
+   dashboard's home page (Account ID, right column).
+5. On your computer, in the repo:
+
+   ```bash
+   make live-env domain=tenderscout.in   # .env.live with fresh random passwords
+   ```
+
+   It copies the LLM settings and keys from your dev `.env` and prints which
+   ones (never their values). Open `.env.live` in your editor and fill in
+   `TUNNEL_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`.
+6. Start it, then create the demo data and a login:
+
+   ```bash
+   make live-up                          # first build takes a few minutes
+   make live-ps                          # everything running / healthy?
+   make live-seed                        # demo company + 3 tenders
+   make live-user email=demo@tenderscout.in name="Demo"
+   ```
+
+   `make live-logs` should show cloudflared's `Registered tunnel connection`
+   lines; then open `https://tenderscout.in`.
+7. Keep the computer awake while the site should be up (macOS: System
+   Settings > Battery/Energy > prevent sleeping when the display is off, on
+   power; or run `caffeinate -s` in a terminal), and set Docker to start at
+   login. Containers restart on their own (`restart: unless-stopped`).
+
+`make live-down` stops the site (data kept). Free LLM tiers may train on
+prompts: on a demo site keep to demo data, or use a paid key.
+
+*Quick tunnels* (`cloudflared tunnel --url ...`, a random `trycloudflare.com`
+address, no account) don't carry Server-Sent Events, so analysis progress
+wouldn't stream; and the address changes on every restart. Use the named
+tunnel above.
+
 ## First deploy
 
 ```bash
