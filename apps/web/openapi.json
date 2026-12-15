@@ -1984,6 +1984,12 @@
             "title": "Full Name",
             "type": "string"
           },
+          "is_demo": {
+            "default": false,
+            "description": "The shared demo account: read-only profile, tighter limits.",
+            "title": "Is Demo",
+            "type": "boolean"
+          },
           "user_id": {
             "format": "uuid",
             "title": "User Id",
@@ -3158,6 +3164,28 @@
         "summary": "Ask Question",
         "tags": [
           "analyses"
+        ]
+      }
+    },
+    "/auth/demo": {
+      "post": {
+        "description": "Log in as the shared demo account, for recruiters and anyone looking\naround. No password: the account is limited instead (apps/api/auth.py).",
+        "operationId": "demo_auth_demo_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Demo",
+        "tags": [
+          "auth"
         ]
       }
     },

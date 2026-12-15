@@ -29,7 +29,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.runner import create_analysis
 from agents.state import HumanInput
-from apps.api.auth import CurrentUser, can_see, check_company
+from apps.api.auth import (
+    CurrentUser,
+    Principal,
+    can_see,
+    check_company,
+    daily_limit,
+    refuse_in_demo,
+)
 from apps.api.presenters import headline, pdf_status
 from core.config import get_settings, llm_model
 from core.events import TERMINAL_EVENTS, EventBus, get_event_bus
@@ -65,7 +72,7 @@ SETTLED_EVENT = {
 
 
 async def _check_daily_limit(
-    sessions: async_sessionmaker[AsyncSession], company_id: uuid.UUID, kind: str
+    sessions: async_sessionmaker[AsyncSession], user: Principal, kind: str
 ) -> None:
     """Cap LLM work per company per rolling 24 hours (settings.max_*_per_day).
 
@@ -73,15 +80,14 @@ async def _check_daily_limit(
     calls), so one account must not be able to use it all. Counted from the
     rows the work leaves behind, so the cap needs no extra store.
     """
-    s = get_settings()
+    company_id = user.company_id
+    limit = daily_limit(user, kind)
     since = datetime.now(UTC) - timedelta(days=1)
     if kind == "analyses":
-        limit = s.max_analyses_per_day
         stmt = select(func.count()).where(
             Analysis.company_id == company_id, Analysis.created_at >= since
         )
     else:
-        limit = s.max_questions_per_day
         stmt = (
             select(func.count())
             .select_from(AuditLog)
@@ -95,11 +101,30 @@ async def _check_daily_limit(
     async with sessions() as db:
         used = await db.scalar(stmt) or 0
     if used >= limit:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Your company has used today's {limit} {kind}. "
-            "The limit resets 24 hours after each one; try again later.",
+        detail = (
+            f"The demo account has used today's {limit} {kind}, shared by every visitor. "
+            "Open one of the finished analyses, or sign up free to run your own."
+            if user.is_demo
+            else f"Your company has used today's {limit} {kind}. "
+            "The limit resets 24 hours after each one; try again later."
         )
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, detail)
+
+
+PINNED_EXAMPLE = (
+    "This is a finished example kept for every demo visitor, so it can't be changed. "
+    "Analyse another tender to try the decision and questions yourself."
+)
+
+
+async def _refuse_pinned_in_demo(
+    sessions: async_sessionmaker[AsyncSession], analysis_id: uuid.UUID, user: Principal
+) -> None:
+    """The demo's pinned examples (scripts/demo.py) stay as they are for the next visitor."""
+    if user.is_demo:
+        async with sessions() as s:
+            if await s.scalar(select(Analysis.pinned).where(Analysis.id == analysis_id)):
+                refuse_in_demo(user, PINNED_EXAMPLE)
 
 
 class StartAnalysis(BaseModel):
@@ -188,7 +213,7 @@ async def start_analysis(
     body: StartAnalysis, sessions: Sessions, queue: Queue, user: CurrentUser
 ) -> Accepted:
     check_company(user, body.company_id)
-    await _check_daily_limit(sessions, body.company_id, "analyses")
+    await _check_daily_limit(sessions, user, "analyses")
     async with sessions() as s:
         tender = await s.get(Tender, body.tender_id)
         if tender is None or not can_see(user, tender):  # another company's upload: 404
@@ -304,7 +329,8 @@ async def ask_question(
     queue: Queue,
     user: CurrentUser,
 ) -> QuestionAccepted:
-    await _check_daily_limit(sessions, user.company_id, "questions")
+    await _refuse_pinned_in_demo(sessions, analysis_id, user)
+    await _check_daily_limit(sessions, user, "questions")
     question_id = str(uuid.uuid4())
     await _accept_input(
         sessions,
@@ -331,8 +357,9 @@ async def ask_question(
 
 @router.post("/{analysis_id}/decision", status_code=status.HTTP_202_ACCEPTED)
 async def submit_decision(
-    analysis_id: OwnAnalysis, body: DecisionIn, sessions: Sessions, queue: Queue
+    analysis_id: OwnAnalysis, body: DecisionIn, sessions: Sessions, queue: Queue, user: CurrentUser
 ) -> Accepted:
+    await _refuse_pinned_in_demo(sessions, analysis_id, user)
     await _accept_input(
         sessions,
         analysis_id,

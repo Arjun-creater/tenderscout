@@ -129,6 +129,32 @@ address, no account) don't carry Server-Sent Events, so analysis progress
 wouldn't stream; and the address changes on every restart. Use the named
 tunnel above.
 
+## Demo mode (a "Try the demo" button)
+
+For a portfolio site: visitors click **Try the demo** on the login page and
+are logged in as one shared account, with no sign-up and no password. Because
+everyone shares it, the API keeps one visitor from spoiling it for the next:
+
+- **Read-only profile.** The company profile, its documents and past projects
+  can't be changed, and manual matching runs are off (matching still runs
+  daily). The password can't be reset.
+- **Small daily limits**, shared by all visitors: 3 analyses, 2 uploads and
+  10 questions per 24 hours (`DEMO_MAX_*`).
+- **Cleared after a day.** An hourly job removes visitors' uploads and
+  analyses older than `DEMO_KEEP_HOURS` (24).
+- **Pinned examples.** Finished analyses you pin stay for every visitor and
+  can't be changed by them, so the demo always has results to open.
+
+Set it up once the demo company exists (`make live-seed` on the live site):
+
+1. A login for it: `make live-user email=demo@tenderscout.in name="Demo"
+   company=<the demo company id>`. Pick any long password; nobody needs it.
+2. `DEMO_EMAIL=demo@tenderscout.in` in the server's env file, then
+   `make live-up` (or restart the stack).
+3. Log in as the demo, run one or two analyses, take them as far as you want
+   shown (a bid decision adds the checklist and drafts), then
+   `make live-demo-pin`. `make live-demo` lists what is pinned.
+
 ## First deploy
 
 ```bash
@@ -240,3 +266,4 @@ Test a restore once before you need it.
 | 11:45 | Fetch new tenders from GeM's public listing |
 | 12:45 | Match tenders to every company |
 | 13:15 | Send the daily digest |
+| every hour, :20 | Demo mode only: clear what demo visitors left over a day ago |

@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agents.match_cost import saved_fraction
-from apps.api.auth import CurrentUser, OwnCompany, check_company
+from apps.api.auth import CurrentUser, OwnCompany, check_company, refuse_in_demo
 from apps.api.presenters import Eligibility, PdfStatus, eligibility
 from apps.api.routes.tenders import pdf_statuses
 from core.tasks import TaskQueue, get_task_queue
@@ -112,6 +112,9 @@ async def start_matching(
     body: StartMatching, sessions: Sessions, queue: Queue, user: CurrentUser
 ) -> MatchingAccepted:
     check_company(user, body.company_id)
+    # Each run makes up to MATCH_TOP_K LLM calls; the demo's matches come from
+    # the daily scheduled run instead.
+    refuse_in_demo(user, "Matching runs every day on its own for the demo account.")
     async with sessions() as s:
         if await s.get(Company, body.company_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"No company {body.company_id}.")

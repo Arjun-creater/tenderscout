@@ -18,6 +18,7 @@ celery_app = Celery(
         "apps.worker.tasks.fetch",
         "apps.worker.tasks.analysis",
         "apps.worker.tasks.matching",
+        "apps.worker.tasks.demo",
     ],
 )
 celery_app.conf.update(
@@ -55,6 +56,13 @@ celery_app.conf.update(
         "send-digests-daily": {
             "task": "send_digests",
             "schedule": crontab(hour=13, minute=15),
+        },
+        # Demo mode only (does nothing without DEMO_EMAIL): remove what demo
+        # visitors left more than a day ago. Hourly, so a computer asleep at
+        # night still gets it done (apps/worker/tasks/demo.py).
+        "clean-demo-hourly": {
+            "task": "clean_demo",
+            "schedule": crontab(minute=20),
         },
     },
 )

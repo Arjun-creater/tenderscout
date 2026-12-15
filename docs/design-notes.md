@@ -563,3 +563,14 @@ Full notes are in [docs/mcp.md](mcp.md). In short:
   by changing `MINIO_IMAGE` / `S3_ENDPOINT_URL`, with no code changes.
 - **DB tests use their own `tenderscout_test` database.** Each test runs inside a rolled-back
   transaction, and the tests skip cleanly when Postgres isn't running.
+- **Demo mode is one shared account, guarded by the API, not a fake UI.**
+  "Try the demo" (`POST /auth/demo`) gives visitors a real session for the
+  account in `DEMO_EMAIL`, so they see the real product. Safety lives in the
+  API: requests carry `Principal.is_demo`, and the routes that would let one
+  visitor spoil it for the next refuse (`refuse_in_demo`: profile edits,
+  manual matching runs, changing a pinned example, password reset) or get
+  tighter limits (`daily_limit`). Visitors' uploads and analyses are deleted
+  by an hourly job once a day old, not by a nightly reset: the live demo runs
+  on a computer that may sleep at night, and Celery beat doesn't catch up on
+  missed runs. Pinned analyses (`analyses.pinned`) are the examples every
+  visitor can open without spending the shared LLM quota.

@@ -2,6 +2,7 @@
 
 POST /auth/signup                  new user + company, logged in
 POST /auth/login                   a session token
+POST /auth/demo                    a session for the shared demo account (no password)
 POST /auth/logout                  end this session
 GET  /auth/me                      who the token belongs to
 POST /auth/password-reset          email a one-time link (always 202)
@@ -64,6 +65,9 @@ class Me(BaseModel):
     full_name: str
     company_id: uuid.UUID
     company_name: str
+    is_demo: bool = Field(
+        default=False, description="The shared demo account: read-only profile, tighter limits."
+    )
 
 
 class ResetRequest(BaseModel):
@@ -119,6 +123,18 @@ async def login(body: Login, sessions: Sessions) -> SessionOut:
     return SessionOut(token=new.token, expires_at=new.expires_at, remember=body.remember)
 
 
+@router.post("/demo")
+async def demo(sessions: Sessions) -> SessionOut:
+    """Log in as the shared demo account, for recruiters and anyone looking
+    around. No password: the account is limited instead (apps/api/auth.py)."""
+    async with sessions() as s:
+        new = await accounts.demo_login(s)
+        if new is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "The demo isn't available right now.")
+        await s.commit()
+    return SessionOut(token=new.token, expires_at=new.expires_at, remember=False)
+
+
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout(request: Request, sessions: Sessions) -> None:
     # No login required: logging out with a dead token is still a success.
@@ -135,7 +151,12 @@ async def me(user: CurrentUser, sessions: Sessions) -> Me:
         c = await s.get(Company, user.company_id)
     assert u is not None and c is not None  # the session was just found for them
     return Me(
-        user_id=u.id, email=u.email, full_name=u.full_name, company_id=c.id, company_name=c.name
+        user_id=u.id,
+        email=u.email,
+        full_name=u.full_name,
+        company_id=c.id,
+        company_name=c.name,
+        is_demo=user.is_demo,
     )
 
 

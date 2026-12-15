@@ -42,6 +42,22 @@ export async function logIn(_: FormState, form: FormData): Promise<FormState> {
   redirect(safeNext(text(form, "next")));
 }
 
+/**
+ * "Try the demo": a session for the shared demo account, no password. The API
+ * decides whether there is a demo (DEMO_EMAIL) and what it may do.
+ */
+export async function tryDemo(_: FormState): Promise<FormState> {
+  let result;
+  try {
+    result = await api.POST("/auth/demo");
+  } catch {
+    return { error: UNREACHABLE };
+  }
+  if (!result.data) return { error: authErrorMessage(result.response.status, result.error) };
+  await saveSession(result.data.token, result.data.expires_at, false);
+  redirect("/");
+}
+
 export async function signUp(_: FormState, form: FormData): Promise<FormState> {
   const values = {
     full_name: text(form, "full_name"),

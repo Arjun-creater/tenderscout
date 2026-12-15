@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ForgotPasswordForm, LoginForm, ResetPasswordForm, SignupForm } from "./forms";
+import { ForgotPasswordForm, LoginForm, ResetPasswordForm, SignupForm, TryDemo } from "./forms";
 
 // The forms post to Server Actions; here they are stand-ins.
 vi.mock("@/lib/auth-actions", () => ({
@@ -8,6 +8,7 @@ vi.mock("@/lib/auth-actions", () => ({
   signUp: vi.fn(async () => ({})),
   requestReset: vi.fn(async () => ({})),
   resetPassword: vi.fn(async () => ({})),
+  tryDemo: vi.fn(async () => ({})),
 }));
 
 let search = new URLSearchParams();
@@ -31,20 +32,19 @@ describe("LoginForm", () => {
     expect((container.querySelector('input[name="next"]') as HTMLInputElement).value).toBe("/tenders");
   });
 
-  it("fills in the demo email, but never a password", () => {
-    render(<LoginForm />);
-    expect(screen.getByText(/password is available from the owner/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Use demo account" }));
-    expect((screen.getByLabelText("Work email") as HTMLInputElement).value).toBe("demo@tenderscout.in");
-    const password = screen.getByLabelText("Password") as HTMLInputElement;
-    expect(password.value).toBe("");
-    expect(document.activeElement).toBe(password);
-  });
-
   it("confirms a password change", () => {
     search = new URLSearchParams("reset=1");
     render(<LoginForm />);
     expect(screen.getByRole("status").textContent).toMatch(/password is changed/);
+  });
+});
+
+describe("TryDemo", () => {
+  it("is one button, with no email or password to type", () => {
+    const { container } = render(<TryDemo />);
+    expect(screen.getByRole("button", { name: "Try the demo" })).toBeTruthy();
+    expect(screen.getByText(/No sign-up needed/)).toBeTruthy();
+    expect(container.querySelectorAll("input")).toHaveLength(0);
   });
 });
 

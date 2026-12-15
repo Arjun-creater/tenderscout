@@ -59,6 +59,16 @@ class Settings(BaseSettings):
     max_questions_per_day: int = 40  # per company, rolling 24 hours
     max_reset_emails_per_hour: int = 3  # per account
     max_signups_per_hour: int = 30  # whole site: slows scripted mass sign-ups
+
+    # Demo mode (apps/api/demo.py): set DEMO_EMAIL to an existing account and
+    # the login page's "Try the demo" logs anyone in as it, no password. That
+    # account gets a read-only profile and these tighter limits, and what
+    # visitors make there is removed after demo_keep_hours (pinned examples stay).
+    demo_email: str | None = None
+    demo_max_analyses_per_day: int = 3
+    demo_max_uploads_per_day: int = 2
+    demo_max_questions_per_day: int = 10
+    demo_keep_hours: int = 24
     ocr_languages: str = "eng+hin"
     chunk_target_tokens: int = 800
     chunk_overlap_tokens: int = 120

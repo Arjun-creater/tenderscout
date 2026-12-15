@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useActionState, useState } from "react";
 import { buttonClass, inputClass } from "@/components/ui";
-import { type FormState, logIn, requestReset, resetPassword, signUp } from "@/lib/auth-actions";
+import { type FormState, logIn, requestReset, resetPassword, signUp, tryDemo } from "@/lib/auth-actions";
 import { PASSWORD_RULE, passwordProblem } from "@/lib/auth-rules";
 import { FormError } from "./AuthShell";
 
@@ -22,42 +22,38 @@ function Label({ htmlFor, children }: { htmlFor: string; children: React.ReactNo
 const field = `${inputClass} py-3.5 text-lg`;
 
 /**
- * The shared demo login for recruiters and interviewers. Only the email is on
- * the page: the password is handed out by the owner, so the demo can't be
- * scripted against or abused by anyone who merely finds the site.
+ * One click into the shared demo account, for recruiters and anyone looking
+ * around: no sign-up, no password. Its own small form, so it posts to its own
+ * action. The API keeps the account from being spoiled for the next visitor
+ * (read-only profile, small daily limits, visitors' work cleared after a day).
  */
-export const DEMO_EMAIL = "demo@tenderscout.in";
-
-function DemoAccount({ onUse }: { onUse: () => void }) {
+export function TryDemo() {
+  const [state, action, pending] = useActionState<FormState>(tryDemo, {});
   return (
-    <section aria-label="Demo account" className="rounded-xl border border-line bg-sunken px-4 py-4">
+    <form action={action} aria-label="Try the demo" className="rounded-xl border border-line bg-sunken px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-semibold">Just looking around?</p>
-          <p className="text-muted">
-            Log in as <span className="font-medium text-ink">{DEMO_EMAIL}</span>
-          </p>
+          <p className="text-muted">Explore with a sample company. No sign-up needed.</p>
         </div>
-        <button type="button" onClick={onUse} className={buttonClass("secondary", "px-4 py-2")}>
-          Use demo account
+        <button type="submit" disabled={pending} className={buttonClass("primary", "px-5 py-2.5")}>
+          {pending ? "Opening the demo…" : "Try the demo"}
         </button>
       </div>
-      <p className="mt-2 text-sm text-subtle">The demo password is available from the owner on request.</p>
-    </section>
+      {state.error && (
+        <div className="mt-3">
+          <FormError message={state.error} />
+        </div>
+      )}
+    </form>
   );
 }
 
 export function LoginForm() {
   const params = useSearchParams();
   const [state, action, pending] = useActionState<FormState, FormData>(logIn, {});
-  const [email, setEmail] = useState(state.values?.email ?? "");
-  const useDemo = () => {
-    setEmail(DEMO_EMAIL);
-    document.getElementById("password")?.focus();
-  };
   return (
     <form action={action} className="space-y-6">
-      <DemoAccount onUse={useDemo} />
       {params.get("reset") === "1" && !state.error && (
         <p role="status" className="rounded-xl bg-good-soft px-4 py-3 text-good">
           Your password is changed. Log in with the new one.
@@ -73,8 +69,7 @@ export function LoginForm() {
           autoComplete="email"
           required
           placeholder="you@company.in"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          defaultValue={state.values?.email}
           className={field}
         />
       </div>

@@ -153,5 +153,10 @@ class Analysis(IdMixin, TimestampMixin, Base):
     decided_at: Mapped[datetime | None]
     decision_note: Mapped[str | None] = mapped_column(Text)
 
+    # Demo mode: a finished example kept for every visitor of the shared demo
+    # account. Not removed by the demo cleanup, and read-only there
+    # (scripts/demo.py pins; apps/worker/tasks/demo.py cleans).
+    pinned: Mapped[bool] = mapped_column(default=False, server_default="false")
+
     company: Mapped["Company"] = relationship(back_populates="analyses")
     tender: Mapped["Tender"] = relationship(back_populates="analyses")

@@ -49,7 +49,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from apps.api import india
-from apps.api.auth import CurrentUser, OwnCompany, visible_tenders
+from apps.api.auth import CurrentUser, OwnCompany, refuse_in_demo, visible_tenders
 from apps.api.presenters import DocStatus, document_status, headline
 from core.config import get_settings
 from core.storage import ObjectStore, get_object_store
@@ -502,6 +502,7 @@ async def get_company(company_id: OwnCompany, sessions: Sessions) -> CompanyView
 async def update_company(
     company_id: OwnCompany, body: CompanyUpdate, sessions: Sessions, user: CurrentUser
 ) -> CompanyView:
+    refuse_in_demo(user)
     async with sessions() as s:
         company = await _company(s, company_id)
         changes = body.model_dump(exclude_unset=True)
@@ -647,6 +648,7 @@ async def upload_document(
     company_id: OwnCompany,
     sessions: Sessions,
     store: Store,
+    user: CurrentUser,
     file: Annotated[UploadFile, File()],
     doc_type: Annotated[CompanyDocType, Form()],
     title: Annotated[Name, Form()],
@@ -657,6 +659,7 @@ async def upload_document(
 ) -> DocumentView:
     """Upload a document, or replace one (a renewed certificate). A document
     that is valid today resolves the open "missing" flags for its type."""
+    refuse_in_demo(user)
     if issued_on and valid_until and issued_on > valid_until:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "issued_on is after valid_until")
     data, suffix = await _read_upload(file)
@@ -742,7 +745,10 @@ async def list_projects(company_id: OwnCompany, sessions: Sessions) -> list[Proj
 
 
 @router.post("/{company_id}/projects", status_code=status.HTTP_201_CREATED)
-async def add_project(company_id: OwnCompany, body: ProjectIn, sessions: Sessions) -> ProjectView:
+async def add_project(
+    company_id: OwnCompany, body: ProjectIn, sessions: Sessions, user: CurrentUser
+) -> ProjectView:
+    refuse_in_demo(user)
     async with sessions() as s:
         await _company(s, company_id)
         project = PastProject(company_id=company_id, **body.model_dump())

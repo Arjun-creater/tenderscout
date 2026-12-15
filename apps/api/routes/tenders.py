@@ -26,6 +26,7 @@ from apps.api.auth import (
     CurrentUser,
     Principal,
     current_user,
+    daily_limit,
     visible_tender,
     visible_tenders,
 )
@@ -122,18 +123,18 @@ async def _store_document(
     return doc
 
 
-async def _check_daily_limit(session: AsyncSession, company_id: uuid.UUID) -> None:
+async def _check_daily_limit(session: AsyncSession, user: Principal) -> None:
     """At most N uploads per company per rolling 24 hours (settings.max_uploads_per_day).
 
     Each upload costs OCR and embedding time, so this bounds what one account
     can make the worker do. Counted from tender_documents, so it needs no
     extra table and survives restarts.
     """
-    limit = get_settings().max_uploads_per_day
+    limit = daily_limit(user, "uploads")  # tighter for the shared demo account
     since = datetime.now(UTC) - timedelta(days=1)
     count = await session.scalar(
         select(func.count()).where(
-            TenderDocument.uploaded_by_company_id == company_id,
+            TenderDocument.uploaded_by_company_id == user.company_id,
             TenderDocument.created_at >= since,
         )
     )
@@ -190,7 +191,7 @@ async def upload_tender(
 
     if existing := await _existing():
         return existing
-    await _check_daily_limit(session, user.company_id)
+    await _check_daily_limit(session, user)
 
     tender = Tender(
         id=uuid.uuid4(),
@@ -261,7 +262,7 @@ async def add_document(
         return UploadResponse(
             tender_id=tender_id, document_id=dup.id, parse_status=dup.parse_status, duplicate=True
         )
-    await _check_daily_limit(session, user.company_id)
+    await _check_daily_limit(session, user)
     doc = await _store_document(
         session, store, queue, tender_id, data, sha, _filename(file), kind, user.company_id
     )

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check images images-check images-push footprint live-env live-up live-down live-ps live-logs live-seed live-user
+.PHONY: help env docker-check up down logs ps migrate revision create-user test test-unit test-docker lint fmt typecheck ping fetch fixtures seed analyze match match-report digest eval-dataset eval eval-report eval-schedule eval-unschedule tracing-up tracing-down mcp-tender mcp-company web-install web web-docker web-test web-types web-check images images-check images-push footprint live-env live-up live-down live-ps live-logs live-seed live-user live-demo live-demo-pin
 
 help:  ## Show targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -194,6 +194,12 @@ live-seed: docker-check  ## Live site: demo company + 3 tenders
 
 live-user: docker-check  ## Live site: a login: make live-user email=you@firm.in [name=...] [company=<uuid>]
 	$(LIVE) exec api python -m scripts.create_user --email "$(email)" $(if $(name),--name "$(name)",) $(if $(company),--company $(company),)
+
+live-demo: docker-check  ## Live site: the demo account and its analyses (pinned or not)
+	$(LIVE) exec api python -m scripts.demo status
+
+live-demo-pin: docker-check  ## Live site: keep finished analyses as demo examples: make live-demo-pin [ids="<uuid> ..."]
+	$(LIVE) exec api python -m scripts.demo pin $(ids)
 
 footprint: docker-check  ## RAM per container + image and volume sizes: make footprint [project=tenderscout]
 	@sh scripts/footprint.sh $(or $(project),tenderscout)

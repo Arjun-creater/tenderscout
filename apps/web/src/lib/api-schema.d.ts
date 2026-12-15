@@ -99,6 +99,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Demo
+         * @description Log in as the shared demo account, for recruiters and anyone looking
+         *     around. No password: the account is limited instead (apps/api/auth.py).
+         */
+        post: operations["demo_auth_demo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -1237,6 +1258,12 @@ export interface components {
             /** Full Name */
             full_name: string;
             /**
+             * Is Demo
+             * @description The shared demo account: read-only profile, tighter limits.
+             * @default false
+             */
+            is_demo: boolean;
+            /**
              * User Id
              * Format: uuid
              */
@@ -1736,6 +1763,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    demo_auth_demo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"];
                 };
             };
         };

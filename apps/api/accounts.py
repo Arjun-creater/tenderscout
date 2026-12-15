@@ -17,6 +17,8 @@ Design notes (the interview version):
   time doesn't tell them apart either. Password reset always says "sent".
 - Lockout: MAX_FAILED wrong passwords in a row lock the account for
   LOCK_MINUTES. It slows guessing on one account without a Redis rate limiter.
+- The demo account (DEMO_EMAIL) is shared by every visitor, so its password
+  can't be reset or changed: nobody can lock the others out of it.
 """
 
 import contextlib
@@ -31,6 +33,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.config import get_settings
 from db.models import Company, PasswordReset, User, UserSession
 
 MAX_FAILED = 10
@@ -73,6 +76,25 @@ def now() -> datetime:
 class NewSession:
     token: str  # shown once, to the client; only its hash is stored
     expires_at: datetime
+
+
+def is_demo_email(email: str) -> bool:
+    """The shared demo account (settings.demo_email), if demo mode is on."""
+    demo = get_settings().demo_email
+    return bool(demo) and normalize_email(email) == normalize_email(demo or "")
+
+
+async def demo_login(s: AsyncSession) -> NewSession | None:
+    """A session for the demo account, no password: the "Try the demo" button.
+    None when demo mode is off or its account doesn't exist. Always short (12 h)."""
+    demo = get_settings().demo_email
+    if not demo:
+        return None
+    user = await s.scalar(select(User).where(User.email == normalize_email(demo)))
+    if user is None:
+        return None
+    user.last_login_at = now()
+    return await _new_session(s, user, remember=False)
 
 
 async def _new_session(s: AsyncSession, user: User, remember: bool) -> NewSession:
@@ -199,7 +221,7 @@ async def start_reset(
     the form can't be used to flood someone's inbox). The caller says "sent"
     either way, so neither case reveals anything."""
     user = await s.scalar(select(User).where(User.email == normalize_email(email)))
-    if user is None:
+    if user is None or is_demo_email(user.email):
         return None
     recent = await s.scalar(
         select(func.count()).where(
@@ -230,6 +252,8 @@ async def finish_reset(s: AsyncSession, token: str, password: str) -> None:
         raise AuthError("This reset link has expired or was already used. Ask for a new one.")
     user = await s.get(User, reset.user_id)
     assert user is not None  # FK with ON DELETE CASCADE
+    if is_demo_email(user.email):
+        raise AuthError("The demo account's password can't be changed.")
     reset.used_at = now()
     user.password_hash = _hasher.hash(password)
     user.failed_logins = 0
