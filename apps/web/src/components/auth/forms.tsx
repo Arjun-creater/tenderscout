@@ -21,11 +21,43 @@ function Label({ htmlFor, children }: { htmlFor: string; children: React.ReactNo
 
 const field = `${inputClass} py-3.5 text-lg`;
 
+/**
+ * The shared demo login for recruiters and interviewers. Only the email is on
+ * the page: the password is handed out by the owner, so the demo can't be
+ * scripted against or abused by anyone who merely finds the site.
+ */
+export const DEMO_EMAIL = "demo@tenderscout.in";
+
+function DemoAccount({ onUse }: { onUse: () => void }) {
+  return (
+    <section aria-label="Demo account" className="rounded-xl border border-line bg-sunken px-4 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-semibold">Just looking around?</p>
+          <p className="text-muted">
+            Log in as <span className="font-medium text-ink">{DEMO_EMAIL}</span>
+          </p>
+        </div>
+        <button type="button" onClick={onUse} className={buttonClass("secondary", "px-4 py-2")}>
+          Use demo account
+        </button>
+      </div>
+      <p className="mt-2 text-sm text-subtle">The demo password is available from the owner on request.</p>
+    </section>
+  );
+}
+
 export function LoginForm() {
   const params = useSearchParams();
   const [state, action, pending] = useActionState<FormState, FormData>(logIn, {});
+  const [email, setEmail] = useState(state.values?.email ?? "");
+  const useDemo = () => {
+    setEmail(DEMO_EMAIL);
+    document.getElementById("password")?.focus();
+  };
   return (
     <form action={action} className="space-y-6">
+      <DemoAccount onUse={useDemo} />
       {params.get("reset") === "1" && !state.error && (
         <p role="status" className="rounded-xl bg-good-soft px-4 py-3 text-good">
           Your password is changed. Log in with the new one.
@@ -41,7 +73,8 @@ export function LoginForm() {
           autoComplete="email"
           required
           placeholder="you@company.in"
-          defaultValue={state.values?.email}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           className={field}
         />
       </div>

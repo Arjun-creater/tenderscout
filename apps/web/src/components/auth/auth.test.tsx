@@ -31,6 +31,16 @@ describe("LoginForm", () => {
     expect((container.querySelector('input[name="next"]') as HTMLInputElement).value).toBe("/tenders");
   });
 
+  it("fills in the demo email, but never a password", () => {
+    render(<LoginForm />);
+    expect(screen.getByText(/password is available from the owner/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use demo account" }));
+    expect((screen.getByLabelText("Work email") as HTMLInputElement).value).toBe("demo@tenderscout.in");
+    const password = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(password.value).toBe("");
+    expect(document.activeElement).toBe(password);
+  });
+
   it("confirms a password change", () => {
     search = new URLSearchParams("reset=1");
     render(<LoginForm />);
